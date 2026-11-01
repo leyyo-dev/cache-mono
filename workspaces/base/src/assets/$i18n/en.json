@@ -1,0 +1,5 @@
+{
+  "leyyo.cache.error": {
+    "CacheUnavailableError": "Cache {{cache}} is unavailable ({{op}})"
+  }
+}
