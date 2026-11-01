@@ -1,0 +1,50 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                             ░██
+                             ░██
+ ░███████  ░██████  ░███████ ░████████  ░███████
+░██    ░██      ░██░██    ░██░██    ░██░██    ░██
+░██        ░███████░██       ░██    ░██░█████████
+░██    ░██░██   ░██░██    ░██░██    ░██░██
+ ░███████  ░█████░██░███████ ░██    ░██ ░███████
+
+░█████████████  ░███████ ░████████  ░███████
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██ ░███████ ░██    ░██ ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 monorepo
+
+🟦 typescript
+
+🟥 x-monorepo
+
+# @leyyo/cache-mono
+
+Caches of the Leyyo platform for Node.js: the cache base and its drivers. A connection is named,
+opens at bootstrap and closes at shutdown; every write carries a TTL, keys start with the service
+name, and a write guarded by a revision keeps an old record from replacing a newer one. All
+workspaces share one version.
+
+| Workspace | Folder             | Package              | What it is                                          |
+| --------- | ------------------ | -------------------- | --------------------------------------------------- |
+| base      | `workspaces/base`  | `@leyyo/cache`       | the cache base, a memory cache and the driver tests |
+| redis     | `workspaces/redis` | `@leyyo/cache-redis` | the Redis driver, through node-redis                |
+
+## Commands
+
+| Command                    | What it does                                                           |
+| -------------------------- | ---------------------------------------------------------------------- |
+| `npm run check`            | typecheck, lint, format check, knip and the tests                      |
+| `npm run build`            | builds every workspace into its `dist/`                                |
+| `npm test`                 | runs the tests; the Redis suite runs only when `REDIS_URL` is set      |
+| `npm run test:dist`        | runs the tests against the built `dist/` output                        |
+| `npm run fix`              | formats and fixes lint problems                                        |
+| `leyyo commit "<message>"` | commits everything, raising the version of every workspace when needed |
+| `leyyo publish`            | pushes, tests, builds and publishes every workspace the registry lacks |

@@ -1,0 +1,131 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DeveloperError } from '@leyyo/core';
+import { CacheUnavailableError, type CacheConnection } from '@leyyo/cache';
+
+/**
+ * Opens a fresh connection for the suite. `prefix` is unique per call, so suites never see each
+ * other's keys on a shared server.
+ */
+export type CacheSuiteFactory = (prefix: string) => CacheConnection | Promise<CacheConnection>;
+
+const wait = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+/**
+ * The behaviour every cache driver must have:
+ * `cacheSuite(1, (prefix) => RedisCache.create(prefix).cache({ prefix }).attach())`.
+ * The suite connects and closes the connection itself.
+ */
+export function cacheSuite(file: number, create: CacheSuiteFactory): void {
+  const prefix = `suite-${String(process.pid)}-${String(Date.now())}`;
+  let cache: CacheConnection;
+
+  beforeAll(async () => {
+    cache = await create(prefix);
+    await cache.connect();
+  });
+
+  afterAll(async () => {
+    await cache.close();
+  });
+
+  describe(`[${String(file)}.1] values`, () => {
+    it(`[${String(file)}.1.1] writes and reads a value`, async () => {
+      await cache.set('a', 'one', 60);
+      expect(await cache.get('a')).toBe('one');
+      expect(await cache.get('missing')).toBeUndefined();
+    });
+
+    it(`[${String(file)}.1.2] reads many values in their order`, async () => {
+      await cache.setMany(
+        [
+          ['m1', 'x'],
+          ['m3', 'z'],
+        ],
+        60,
+      );
+      expect(await cache.getMany(['m1', 'm2', 'm3'])).toEqual(['x', undefined, 'z']);
+      expect(await cache.getMany([])).toEqual([]);
+    });
+
+    it(`[${String(file)}.1.3] a value expires after its TTL`, async () => {
+      await cache.set('short', 'v', 1);
+      await wait(1100);
+      expect(await cache.get('short')).toBeUndefined();
+    });
+
+    it(`[${String(file)}.1.4] deletes values and counts the existing ones`, async () => {
+      await cache.set('d1', 'v', 60);
+      expect(await cache.delete(['d1', 'd2'])).toBe(1);
+      expect(await cache.get('d1')).toBeUndefined();
+    });
+
+    it(`[${String(file)}.1.5] keys carry the prefix of the connection`, () => {
+      expect(cache.prefix).toBe(prefix);
+    });
+  });
+
+  describe(`[${String(file)}.2] revisions`, () => {
+    it(`[${String(file)}.2.1] refuses a write older than the cached revision`, async () => {
+      expect(await cache.setIfNewer('r1', 'v2', 2, 60)).toBe(true);
+      expect(await cache.setIfNewer('r1', 'v1', 1, 60)).toBe(false);
+      expect(await cache.get('r1')).toBe('v2');
+      expect(await cache.setIfNewer('r1', 'v2b', 2, 60)).toBe(true);
+      expect(await cache.get('r1')).toBe('v2b');
+    });
+
+    it(`[${String(file)}.2.2] a retired key refuses older writes and takes newer ones`, async () => {
+      await cache.setIfNewer('r2', 'v1', 1, 60);
+      await cache.retire('r2', 3, 60);
+      expect(await cache.get('r2')).toBeUndefined();
+      expect(await cache.setIfNewer('r2', 'stale', 2, 60)).toBe(false);
+      expect(await cache.get('r2')).toBeUndefined();
+      expect(await cache.setIfNewer('r2', 'v3', 3, 60)).toBe(true);
+      expect(await cache.get('r2')).toBe('v3');
+    });
+
+    it(`[${String(file)}.2.3] retiring never lowers the remembered revision`, async () => {
+      await cache.retire('r3', 5, 60);
+      await cache.retire('r3', 4, 60);
+      expect(await cache.setIfNewer('r3', 'v', 4, 60)).toBe(false);
+    });
+
+    it(`[${String(file)}.2.4] delete forgets the remembered revision`, async () => {
+      await cache.retire('r4', 9, 60);
+      await cache.delete(['r4']);
+      expect(await cache.setIfNewer('r4', 'v', 1, 60)).toBe(true);
+    });
+  });
+
+  describe(`[${String(file)}.3] sets`, () => {
+    it(`[${String(file)}.3.1] adds members and reads them back`, async () => {
+      await cache.addToSet('s1', ['a', 'b'], 60);
+      await cache.addToSet('s1', ['b', 'c'], 60);
+      expect((await cache.members('s1')).sort()).toEqual(['a', 'b', 'c']);
+      expect(await cache.members('s-missing')).toEqual([]);
+    });
+  });
+
+  describe(`[${String(file)}.4] checks and failures`, () => {
+    it(`[${String(file)}.4.1] refuses an invalid TTL, revision or key`, async () => {
+      await expect(cache.set('k', 'v', 0)).rejects.toThrow(DeveloperError);
+      await expect(cache.set('k', 'v', 1.5)).rejects.toThrow(DeveloperError);
+      await expect(cache.setIfNewer('k', 'v', -1, 60)).rejects.toThrow(DeveloperError);
+      await expect(cache.get('')).rejects.toThrow(DeveloperError);
+    });
+
+    it(`[${String(file)}.4.2] answers a ping while connected`, async () => {
+      await expect(cache.ping()).resolves.toBeUndefined();
+    });
+
+    it(`[${String(file)}.4.3] fails with CacheUnavailableError once closed`, async () => {
+      await cache.close();
+      expect(cache.isConnected).toBe(false);
+      await expect(cache.get('a')).rejects.toThrow(CacheUnavailableError);
+      await cache.connect();
+      expect(await cache.get('a')).toBe('one');
+    });
+  });
+}

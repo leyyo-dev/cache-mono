@@ -1,0 +1,41 @@
+# Contributing
+
+Leyyo monorepo of caches (the leyyo `mon` rules). The base package `@leyyo/cache` lives in
+`workspaces/base`; every driver is `@leyyo/cache-{role}` in `workspaces/{role}`. The root
+`workspaces` field lists them in build order. The developer tools (version, commit, publish,
+banner) come from the global leyyo CLI (`npm i -g @leyyo/cli-runner`); nothing a CI runs needs it.
+`workspaces.md` lists the drivers planned.
+
+## Dependencies
+
+- `@leyyo/core` comes from the registry (leyyo/common-mono publishes it). It is a peer dependency
+  of every package, and a dev dependency for its own tests.
+- `@leyyo/cache` is a peer dependency of every driver, linked with `"*"` as a dev dependency.
+- The library of a driver is installed by that driver only and re-exported from it.
+- There is no `cache-contracts` and no `cache-types`.
+- Inside this repository packages resolve to their source through the `@leyyo/cache-mono`
+  condition (tsconfig `customConditions`, Vitest `resolve.conditions`), in builds to `dist/`.
+
+## Code
+
+The code rules of leyyo/common-mono's `CONTRIBUTING.md` apply here as they are: English, JSDoc on
+every export, `.ts` extensions in relative imports, `import type`, full strictness, no `any`,
+standard TC39 decorators, `@leyyo/core` imported first.
+
+- Cache connections are not providers (`prv.6.1`): a driver extends `CacheConnection` and its
+  setup `CacheSetup`; `.attach()` adds the connection to the pool (`cache.get(name)`), and
+  `CacheHost` opens and closes them with the lifecycle.
+- Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
+  `index.ts`.
+
+## Tests
+
+- Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids.
+- Every driver runs the shared suite of `@leyyo/cache/testing` (`cacheSuite`) against a real
+  server when its URL is set (`REDIS_URL`), and is skipped otherwise.
+
+## Before committing
+
+`npm run check` must pass. Every commit raises the version, the same in every workspace:
+`leyyo commit "<message>"` raises the build number when needed. The pre-commit hook
+(`leyyo guard`) refuses a commit whose version is not greater than the one in `HEAD`.

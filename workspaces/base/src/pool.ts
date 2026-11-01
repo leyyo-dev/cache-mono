@@ -1,0 +1,84 @@
+import { DeveloperError } from '@leyyo/core';
+import type { CacheConnection } from './connection.ts';
+
+/** The cache connections of the process, by name. */
+export interface CachePool {
+  /**
+   * The connection of the name (`default` when none is given).
+   * @throws {DeveloperError} `leyyo.cache.not-found` when there is none.
+   */
+  get(name?: string): CacheConnection;
+  /** The connection of the name, or `undefined`. */
+  find(name?: string): CacheConnection | undefined;
+  /** Every connection, in the order they were attached. */
+  list(): CacheConnection[];
+  /** Only for tests: forgets every connection and setup without closing them. */
+  $testReset(): void;
+}
+
+/** The pool with the methods the package uses itself; not exported from the package. */
+export class CachePoolImpl implements CachePool {
+  private readonly _connections = new Map<string, CacheConnection>();
+  private readonly _pending = new Set<object>();
+
+  get(name = 'default'): CacheConnection {
+    const found = this._connections.get(name);
+    if (found === undefined) {
+      throw new DeveloperError('leyyo.cache.not-found', 'No cache connection of this name', {
+        name,
+      });
+    }
+    return found;
+  }
+
+  find(name = 'default'): CacheConnection | undefined {
+    return this._connections.get(name);
+  }
+
+  list(): CacheConnection[] {
+    return [...this._connections.values()];
+  }
+
+  $testReset(): void {
+    this._connections.clear();
+    this._pending.clear();
+  }
+
+  /** Remembers a setup until it is attached. */
+  track(setup: object): void {
+    this._pending.add(setup);
+  }
+
+  /**
+   * Adds an attached connection.
+   * @throws {DeveloperError} `leyyo.cache.duplicate-name`.
+   */
+  add(setup: object, connection: CacheConnection): void {
+    this._pending.delete(setup);
+    if (this._connections.has(connection.name)) {
+      throw new DeveloperError(
+        'leyyo.cache.duplicate-name',
+        'A cache connection of this name is already attached',
+        { name: connection.name },
+      );
+    }
+    this._connections.set(connection.name, connection);
+  }
+
+  /**
+   * Stops the start when a setup was created and never attached.
+   * @throws {DeveloperError} `leyyo.cache.not-attached`.
+   */
+  verify(): void {
+    if (this._pending.size > 0) {
+      throw new DeveloperError(
+        'leyyo.cache.not-attached',
+        'A cache setup was created but never attached',
+        { count: this._pending.size },
+      );
+    }
+  }
+}
+
+/** The cache connections of the process: `cache.get('main')`. */
+export const cache: CachePool = new CachePoolImpl();
