@@ -1,6 +1,7 @@
 # Workspaces
 
 - @leyyo/cache-redis
+- @leyyo/cache-ioredis
 - @leyyo/cache-memcached
 - @leyyo/cache-valkey
 - @leyyo/cache-node

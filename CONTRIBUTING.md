@@ -32,7 +32,7 @@ standard TC39 decorators, `@leyyo/core` imported first.
 
 - Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids.
 - Every driver runs the shared suite of `@leyyo/cache/testing` (`cacheSuite`) against a real
-  server when its URL is set (`REDIS_URL`), and is skipped otherwise.
+  server when its server is set (`REDIS_URL`, `IOREDIS_URL`, `MEMCACHED_SERVER`), and is skipped otherwise.
 
 ## Before committing
 

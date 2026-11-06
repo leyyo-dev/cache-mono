@@ -3,6 +3,9 @@
   "workspaces": {
     "workspaces/base": {
       "ignoreDependencies": ["vitest"]
+    },
+    "workspaces/memcached": {
+      "ignoreDependencies": ["tslib"]
     }
   }
 }

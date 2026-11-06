@@ -32,19 +32,21 @@ opens at bootstrap and closes at shutdown; every write carries a TTL, keys start
 name, and a write guarded by a revision keeps an old record from replacing a newer one. All
 workspaces share one version.
 
-| Workspace | Folder             | Package              | What it is                                          |
-| --------- | ------------------ | -------------------- | --------------------------------------------------- |
-| base      | `workspaces/base`  | `@leyyo/cache`       | the cache base, a memory cache and the driver tests |
-| redis     | `workspaces/redis` | `@leyyo/cache-redis` | the Redis driver, through node-redis                |
+| Workspace | Folder                 | Package                  | What it is                                          |
+| --------- | ---------------------- | ------------------------ | --------------------------------------------------- |
+| base      | `workspaces/base`      | `@leyyo/cache`           | the cache base, a memory cache and the driver tests |
+| redis     | `workspaces/redis`     | `@leyyo/cache-redis`     | the Redis driver, through node-redis                |
+| ioredis   | `workspaces/ioredis`   | `@leyyo/cache-ioredis`   | the Redis driver, through ioredis                   |
+| memcached | `workspaces/memcached` | `@leyyo/cache-memcached` | the Memcached driver, through memcache-client       |
 
 ## Commands
 
-| Command                    | What it does                                                           |
-| -------------------------- | ---------------------------------------------------------------------- |
-| `npm run check`            | typecheck, lint, format check, knip and the tests                      |
-| `npm run build`            | builds every workspace into its `dist/`                                |
-| `npm test`                 | runs the tests; the Redis suite runs only when `REDIS_URL` is set      |
-| `npm run test:dist`        | runs the tests against the built `dist/` output                        |
-| `npm run fix`              | formats and fixes lint problems                                        |
-| `leyyo commit "<message>"` | commits everything, raising the version of every workspace when needed |
-| `leyyo publish`            | pushes, tests, builds and publishes every workspace the registry lacks |
+| Command                    | What it does                                                                                                        |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`            | typecheck, lint, format check, knip and the tests                                                                   |
+| `npm run build`            | builds every workspace into its `dist/`                                                                             |
+| `npm test`                 | runs the tests; each driver suite runs only when its server is set (`REDIS_URL`, `IOREDIS_URL`, `MEMCACHED_SERVER`) |
+| `npm run test:dist`        | runs the tests against the built `dist/` output                                                                     |
+| `npm run fix`              | formats and fixes lint problems                                                                                     |
+| `leyyo commit "<message>"` | commits everything, raising the version of every workspace when needed                                              |
+| `leyyo publish`            | pushes, tests, builds and publishes every workspace the registry lacks                                              |
