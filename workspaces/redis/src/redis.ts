@@ -1,7 +1,7 @@
 import { config, DeveloperError, logger } from '@leyyo/core';
 import { CacheConnection, CacheSetup, type CacheSetupOptions } from '@leyyo/cache';
 import { createClient, type RedisClientOptions } from 'redis';
-import { RedisConfig } from './redis.config.ts';
+import { RedisConfig } from './config/redis.config.ts';
 
 /** The client of node-redis. */
 export type RedisClient = ReturnType<typeof createClient>;

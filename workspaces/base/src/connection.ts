@@ -1,5 +1,5 @@
 import { BaseError, DeveloperError, systemInfo } from '@leyyo/core';
-import { CacheUnavailableError } from './errors.ts';
+import { CacheUnavailableError } from './errors/cache-unavailable.error.ts';
 
 /** Leyyo options of a cache connection (`.cache(...)`), the same for every driver. */
 export interface CacheOptions {
