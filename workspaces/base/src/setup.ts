@@ -1,4 +1,4 @@
-import { DeveloperError } from '@leyyo/core';
+import { attachGuard, DeveloperError } from '@leyyo/core';
 import type { CacheConnection, CacheOptions } from './connection.ts';
 import { cache, type CachePoolImpl } from './pool.ts';
 
@@ -43,11 +43,13 @@ export class CacheSetup<
 
   /**
    * Creates the connection and adds it to the pool; it opens at bootstrap.
-   * @throws {DeveloperError} `leyyo.cache.attached`, `leyyo.cache.duplicate-name` and the checks
+   * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
+   * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.cache.attached`, `leyyo.cache.duplicate-name` and the checks
    * of the connection.
    */
   attach(): C {
     this._assertOpen();
+    attachGuard.check({ kind: 'cache', name: this._name ?? 'default', owner: '@leyyo/cache' });
     this._isUsed = true;
     const connection = this._create(this._options, this._name);
     cachePool.add(this, connection);
