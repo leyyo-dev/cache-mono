@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cache",
-  "version": "4.1.6",
+  "version": "4.1.7",
   "description": "The cache base of the Leyyo platform for Node.js: named connections, keys with TTL, revision-guarded writes and the shared driver tests",
   "keywords": [
     "leyyo",
@@ -58,7 +58,7 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.50",
+    "@leyyo/core": "^4.1.51",
     "vitest": "^5.0.0"
   },
   "peerDependenciesMeta": {
@@ -67,6 +67,6 @@
     }
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.50"
+    "@leyyo/core": "^4.1.51"
   }
 }
