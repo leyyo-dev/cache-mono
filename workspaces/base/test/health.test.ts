@@ -7,6 +7,7 @@ import { MemoryCache } from '@leyyo/cache/testing';
 
 afterEach(() => {
   cache.$testReset();
+  health.$testReset();
   config.$testReset();
 });
 
