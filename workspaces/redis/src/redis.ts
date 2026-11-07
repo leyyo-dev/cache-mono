@@ -1,10 +1,30 @@
 import { config, DeveloperError, logger } from '@leyyo/core';
 import { CacheConnection, CacheSetup, type CacheSetupOptions } from '@leyyo/cache';
-import { createClient, type RedisClientOptions } from 'redis';
+import {
+  createClient,
+  type RedisClientOptions,
+  type RedisClusterType,
+  type RedisFunctions,
+  type RedisModules,
+  type RedisScripts,
+  type TypeMapping,
+} from 'redis';
 import { RedisConfig } from './config/redis.config.ts';
 
 /** The client of node-redis. */
 export type RedisClient = ReturnType<typeof createClient>;
+
+/**
+ * The cluster client of node-redis, as `createCluster(options)` gives it, for packages that build
+ * on this one without installing node-redis (the Redis Cluster pub/sub of leyyo/pubsub-mono).
+ */
+export type RedisClusterClient = RedisClusterType<
+  RedisModules,
+  RedisFunctions,
+  RedisScripts,
+  3,
+  TypeMapping
+>;
 
 /** Options a Redis setup collects, by setup method. */
 export interface RedisSetupOptions extends CacheSetupOptions {
