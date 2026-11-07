@@ -1,5 +1,6 @@
 import { BaseError, DeveloperError, systemInfo } from '@leyyo/core';
 import { CacheUnavailableError } from './errors/cache-unavailable.error.ts';
+import { cacheMetrics, type CacheOp, type CacheResult } from './metrics.ts';
 
 /** Leyyo options of a cache connection (`.cache(...)`), the same for every driver. */
 export interface CacheOptions {
@@ -67,13 +68,18 @@ export abstract class CacheConnection<N = unknown> {
    * @throws {CacheUnavailableError} When it does not.
    */
   async ping(): Promise<void> {
-    await this._run('ping', () => this.sendPing());
+    await this._call('ping', () => this.sendPing());
   }
 
   /** The value of a key, `undefined` when it is missing or expired. */
   async get(key: string): Promise<string | undefined> {
     const full = this._key(key);
-    return this._run('get', () => this.readOne(full));
+    return this._run(
+      'get',
+      () => this.readOne(full),
+      'get',
+      (v) => (v === undefined ? { miss: 1 } : { hit: 1 }),
+    );
   }
 
   /** The values of the keys, in their order; `undefined` for each missing one. */
@@ -82,7 +88,15 @@ export abstract class CacheConnection<N = unknown> {
       return [];
     }
     const full = keys.map((k) => this._key(k));
-    return this._run('getMany', () => this.readMany(full));
+    return this._run(
+      'getMany',
+      () => this.readMany(full),
+      'get-many',
+      (values) => {
+        const hit = values.filter((v) => v !== undefined).length;
+        return { hit, miss: values.length - hit };
+      },
+    );
   }
 
   /** Writes a value with its TTL in one command. */
@@ -100,7 +114,7 @@ export abstract class CacheConnection<N = unknown> {
       return;
     }
     const full = entries.map(([k, v]): [string, string] => [this._key(k), v]);
-    await this._run('setMany', () => this.writeMany(full, ttlSeconds));
+    await this._run('setMany', () => this.writeMany(full, ttlSeconds), 'set');
   }
 
   /**
@@ -116,7 +130,11 @@ export abstract class CacheConnection<N = unknown> {
     this._checkTtl(ttlSeconds);
     this._checkRevision(revision);
     const full = this._key(key);
-    return this._run('setIfNewer', () => this.writeIfNewer(full, value, revision, ttlSeconds));
+    return this._run(
+      'setIfNewer',
+      () => this.writeIfNewer(full, value, revision, ttlSeconds),
+      'set',
+    );
   }
 
   /**
@@ -127,7 +145,7 @@ export abstract class CacheConnection<N = unknown> {
     this._checkTtl(ttlSeconds);
     this._checkRevision(revision);
     const full = this._key(key);
-    await this._run('retire', () => this.writeRetired(full, revision, ttlSeconds));
+    await this._run('retire', () => this.writeRetired(full, revision, ttlSeconds), 'delete');
   }
 
   /** Removes the keys (and their remembered revisions); returns how many values existed. */
@@ -136,7 +154,7 @@ export abstract class CacheConnection<N = unknown> {
       return 0;
     }
     const full = keys.map((k) => this._key(k));
-    return this._run('delete', () => this.remove(full));
+    return this._run('delete', () => this.remove(full), 'delete');
   }
 
   /** Adds members to the set of a key and sets the TTL of the set. */
@@ -146,13 +164,18 @@ export abstract class CacheConnection<N = unknown> {
       return;
     }
     const full = this._key(key);
-    await this._run('addToSet', () => this.addMembers(full, members, ttlSeconds));
+    await this._run('addToSet', () => this.addMembers(full, members, ttlSeconds), 'set');
   }
 
   /** The members of the set of a key; empty when it is missing. */
   async members(key: string): Promise<string[]> {
     const full = this._key(key);
-    return this._run('members', () => this.readMembers(full));
+    return this._run(
+      'members',
+      () => this.readMembers(full),
+      'get',
+      (m) => (m.length === 0 ? { miss: 1 } : { hit: 1 }),
+    );
   }
 
   /** Sends a ping. */
@@ -213,7 +236,28 @@ export abstract class CacheConnection<N = unknown> {
     }
   }
 
-  private async _run<T>(op: string, call: () => Promise<T>): Promise<T> {
+  /**
+   * Runs a call and measures it as `metric`: `read` tells the hits and misses of a read, a write
+   * counts as `ok`, a failure as `error`.
+   */
+  private async _run<T>(
+    op: string,
+    call: () => Promise<T>,
+    metric: CacheOp,
+    read?: (value: T) => Partial<Record<CacheResult, number>>,
+  ): Promise<T> {
+    const startedAt = performance.now();
+    let results: Partial<Record<CacheResult, number>> = { error: 1 };
+    try {
+      const value = await this._call(op, call);
+      results = read?.(value) ?? { ok: 1 };
+      return value;
+    } finally {
+      cacheMetrics.measured(this.name, metric, results, (performance.now() - startedAt) / 1000);
+    }
+  }
+
+  private async _call<T>(op: string, call: () => Promise<T>): Promise<T> {
     if (!this.isConnected) {
       throw new CacheUnavailableError({ cache: this.name, op });
     }

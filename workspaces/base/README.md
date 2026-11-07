@@ -52,3 +52,25 @@ await main.retire('order:1', revision, 600); // after the record changed in the 
 - Values are strings; serializing is the caller's job.
 - `@leyyo/cache/testing` has `MemoryCache` (for tests of code that uses a cache) and `cacheSuite`,
   the tests every driver passes.
+
+## Health and metrics
+
+When the application has imported `@leyyo/app-infra`, `CacheHost` gives every connection a
+non-critical health check, `cache-<name>` (`ping`), and `cacheMetrics` measures the requests on
+the metrics endpoint:
+
+| Metric                             | Labels                       |
+| ---------------------------------- | ---------------------------- |
+| `cache_requests_total`             | `connection`, `op`, `result` |
+| `cache_operation_duration_seconds` | `connection`, `op`           |
+
+| `op`       | Methods                                     |
+| ---------- | ------------------------------------------- |
+| `get`      | `get`, `members` (an empty set is a `miss`) |
+| `get-many` | `getMany`                                   |
+| `set`      | `set`, `setMany`, `setIfNewer`, `addToSet`  |
+| `delete`   | `delete`, `retire`                          |
+
+`result` is `hit` or `miss` for reads, `ok` for writes and `error` for a failure; `get-many` counts
+its keys, every other request counts once. `ping` is not measured. Without `@leyyo/app-infra`
+nothing is measured.
