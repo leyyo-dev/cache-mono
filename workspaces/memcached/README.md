@@ -70,3 +70,33 @@ CacheMemcached.create('pages')
 - memcache-client has no SASL; reach the server over a private network, with `tls` when needed.
 - `tslib` is a dependency because `memcache-parser`, which memcache-client uses, requires it
   without declaring it.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                      | Type              | Default    | Secret | Aliases |
+| ------------------------ | ----------------- | ---------- | ------ | ------- |
+| `CACHE_MEMCACHED_SERVER` | text              | (required) |        |         |
+| `CACHE_MEMCACHED_PREFIX` | text \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                                | Message                                                                                         |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `leyyo.cache.memcached.invalid-key` | A Memcached key, with its prefix, is at most 250 bytes without whitespace or control characters |
+| `leyyo.cache.not-open`              | The Memcached client exists once the connection is opened                                       |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

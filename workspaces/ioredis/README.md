@@ -63,3 +63,33 @@ CacheIoredis.create('sessions')
 - Commands fail at once while the connection is down; the driver turns them into
   `CacheUnavailableError`. ioredis reconnects on its own.
 - Redis Cluster is not supported yet: the value and its revision live in two keys.
+
+<!-- lists:start -->
+
+## Environment variables
+
+| Key                    | Type              | Default    | Secret | Aliases |
+| ---------------------- | ----------------- | ---------- | ------ | ------- |
+| `CACHE_IOREDIS_URL`    | text              | (required) | secret |         |
+| `CACHE_IOREDIS_PREFIX` | text \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
+
+## Errors
+
+The package defines no error classes.
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                                      | Message                                                 |
+| ----------------------------------------- | ------------------------------------------------------- |
+| `leyyo.cache.ioredis.transaction-aborted` | A transaction without WATCH was aborted                 |
+| `leyyo.cache.not-open`                    | The ioredis client exists once the connection is opened |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->

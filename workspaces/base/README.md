@@ -91,3 +91,41 @@ the metrics endpoint:
 `result` is `hit` or `miss` for reads, `ok` for writes and `error` for a failure; `get-many` counts
 its keys, every other request counts once. `ping` is not measured. Without `@leyyo/app-infra`
 nothing is measured.
+
+<!-- lists:start -->
+
+## Environment variables
+
+None: the package reads no environment variable.
+
+## Errors
+
+The error classes the package defines.
+
+| Error                   | Extends                   | Message                                 |
+| ----------------------- | ------------------------- | --------------------------------------- |
+| `CacheUnavailableError` | `ServiceUnavailableError` | Cache {{cache}} is unavailable ({{op}}) |
+
+## Developer error codes
+
+The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
+
+| Code                           | Message                                                                                 |
+| ------------------------------ | --------------------------------------------------------------------------------------- |
+| `leyyo.cache.attached`         | This cache setup is already attached; create a new one                                  |
+| `leyyo.cache.duplicate-name`   | A cache connection of this name is already attached                                     |
+| `leyyo.cache.invalid-key`      | A cache key is not empty                                                                |
+| `leyyo.cache.invalid-name`     | A cache connection name is kebab-case                                                   |
+| `leyyo.cache.invalid-prefix`   | A cache prefix is not empty and has no trailing colon; without a service name, give one |
+| `leyyo.cache.invalid-revision` | A cache revision is a non-negative integer                                              |
+| `leyyo.cache.invalid-ttl`      | A cache TTL is a positive integer of seconds                                            |
+| `leyyo.cache.missing-options`  | A cache setup needs .configure(...) before .attach()                                    |
+| `leyyo.cache.not-attached`     | A cache setup was created but never attached                                            |
+| `leyyo.cache.not-found`        | No cache connection of this name                                                        |
+| `leyyo.cache.repeated-option`  | .${method}() can be called once on a cache setup                                        |
+
+## Literals
+
+The package defines no literals.
+
+<!-- lists:end -->
