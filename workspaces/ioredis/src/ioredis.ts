@@ -1,29 +1,19 @@
-import { config, DeveloperError, logger } from '@leyyo/core';
-import { CacheConnection, CacheSetup, type CacheSetupOptions } from '@leyyo/cache';
+import { DeveloperError, logger } from '@leyyo/core';
+import { CacheBase, CacheSetup, type CacheSettings } from '@leyyo/cache';
 import { Redis, type RedisOptions } from 'ioredis';
-import { IoRedisConfig } from './config/ioredis.config.ts';
+import { CacheIoredisConfig, type CacheIoredisOptions } from './config.ts';
 
-/** The options of `.ioredis(...)`: the options of ioredis and the URL it takes on its own. */
-export type IoRedisOptions = RedisOptions & {
-  /** `redis://user:password@host:6379/0`; `IOREDIS_URL` when missing. */
-  readonly url?: string;
-};
-
-/** Options an ioredis setup collects, by setup method. */
-export interface IoRedisSetupOptions extends CacheSetupOptions {
-  readonly ioredis?: IoRedisOptions;
-}
-
-/** The setup of `IoRedisCache`: `.ioredis(...)`, `.cache(...)`, `.attach()`. */
-export class IoRedisSetup extends CacheSetup<IoRedisCache, IoRedisSetupOptions> {
-  /**
-   * The options of ioredis, passed through, and the URL. Leyyo sets `lazyConnect`,
-   * `enableOfflineQueue` and `keyPrefix`; given ones are ignored with a warning.
-   */
-  ioredis(options: IoRedisOptions): this {
-    return this.set('ioredis', options);
-  }
-}
+/**
+ * The setup of `CacheIoredis`: `.configure(...)`, `.native(...)` with the options of ioredis
+ * (Leyyo sets `lazyConnect`, `enableOfflineQueue` and `keyPrefix`; given ones are ignored with a
+ * warning), `.attach()`.
+ */
+export class CacheIoredisSetup extends CacheSetup<
+  CacheIoredis,
+  CacheIoredisOptions,
+  CacheIoredisOptions,
+  RedisOptions
+> {}
 
 // Writes the value unless the remembered revision is higher; both keys get the TTL.
 const SET_IF_NEWER = `
@@ -53,33 +43,41 @@ const revisionKey = (key: string): string => `${key}#rev`;
 
 /**
  * A cache connection to Redis through ioredis:
- * `IoRedisCache.create('main').ioredis({ url }).cache({ prefix }).attach()`. Without a URL in code
- * it reads `IOREDIS_URL` when it connects. Commands fail at once while the connection is down (no
+ * `CacheIoredis.create().configure(CACHE_IOREDIS_CONFIG).attach()` reads `CACHE_IOREDIS_*`,
+ * `.configure({ url, prefix })` takes the options. Commands fail at once while the connection is down (no
  * offline queue); ioredis reconnects on its own. The value and the revision of `setIfNewer` live
  * in two keys, so Redis Cluster is not supported yet.
  */
-export class IoRedisCache extends CacheConnection<Redis> {
-  private readonly _options: IoRedisOptions;
+export class CacheIoredis extends CacheBase<Redis, CacheIoredisOptions> {
+  private readonly _library: RedisOptions;
   private _client: Redis | undefined;
 
   /** The setup of an ioredis cache. */
-  static create(name?: string): IoRedisSetup {
-    return new IoRedisSetup(name, (o, n) => new IoRedisCache(n, o));
+  static create(name?: string): CacheIoredisSetup {
+    return new CacheIoredisSetup(
+      name,
+      (settings, n, library) => new CacheIoredis(n, settings, library),
+      CacheIoredisConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<IoRedisSetupOptions>) {
-    super('ioredis', name, options.cache);
-    this._options = options.ioredis ?? {};
+  protected constructor(
+    name: string,
+    settings: CacheSettings<CacheIoredisOptions, CacheIoredisOptions>,
+    library: RedisOptions | undefined,
+  ) {
+    super('ioredis', name, settings, library);
+    this._library = library ?? {};
   }
 
   /**
    * The ioredis client.
-   * @throws {DeveloperError} `leyyo.cache.ioredis.not-connected` before `connect`.
+   * @throws {DeveloperError} `leyyo.cache.not-open` before `connect`.
    */
   get native(): Redis {
     if (this._client === undefined) {
       throw new DeveloperError(
-        'leyyo.cache.ioredis.not-connected',
+        'leyyo.cache.not-open',
         'The ioredis client exists once the connection is opened',
         { cache: this.name },
       );
@@ -95,24 +93,16 @@ export class IoRedisCache extends CacheConnection<Redis> {
   }
 
   /**
-   * Opens the connection.
-   * @throws {DeveloperError} `leyyo.cache.ioredis.missing-url` when neither the code nor
-   * `IOREDIS_URL` gives a URL.
+   * Opens the connection with the URL of the options.
+   * @throws {ConfigLoadError} when the config of the connection is missing or wrong.
    */
   async connect(): Promise<void> {
     if (this._client !== undefined) {
       return;
     }
+    const { url } = this.resolved();
     // ioredis types `replyMapping` without `undefined`, so it is passed only when given.
-    const { url: given, replyMapping, ...options } = this._options;
-    const url = given ?? config.get(IoRedisConfig).url;
-    if (url === undefined) {
-      throw new DeveloperError(
-        'leyyo.cache.ioredis.missing-url',
-        'Give a Redis URL in .ioredis({ url }) or IOREDIS_URL',
-        { cache: this.name },
-      );
-    }
+    const { replyMapping, ...options } = this._library;
     const ignored = OWNED.filter((k) => options[k] !== undefined);
     if (ignored.length > 0) {
       log.warn('ioredis options owned by leyyo are ignored', { cache: this.name, ignored });

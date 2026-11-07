@@ -28,9 +28,9 @@ input and turns the driver's failures into `CacheUnavailableError` (503).
 
 ```ts
 import { cache } from '@leyyo/cache';
-import { RedisCache } from '@leyyo/cache-redis';
+import { CACHE_REDIS_CONFIG, CacheRedis } from '@leyyo/cache-redis';
 
-RedisCache.create('main').attach(); // reads REDIS_URL when it connects at bootstrap
+CacheRedis.create().configure(CACHE_REDIS_CONFIG).attach(); // `main`, reads CACHE_REDIS_* at bootstrap
 
 const main = cache.get('main');
 await main.set('order:1', json, 600);
@@ -48,10 +48,27 @@ await main.retire('order:1', revision, 600); // after the record changed in the 
 | `addToSet`, `members`                   | sets of strings, e.g. every key that belongs to a record |
 | `ping`                                  | for health checks                                        |
 
-- Keys are `<prefix>:<key>`; the prefix is the service name unless `.cache({ prefix })` sets one.
+- Keys are `<prefix>:<key>`; the prefix is the service name unless the options (or the config's
+  `CACHE_{DRIVER}_PREFIX`) set one.
 - Values are strings; serializing is the caller's job.
-- `@leyyo/cache/testing` has `MemoryCache` (for tests of code that uses a cache) and `cacheSuite`,
-  the tests every driver passes.
+- `@leyyo/cache/testing` has `CacheMemory` (for tests of code that uses a cache:
+  `CacheMemory.create().configure({}).attach()`) and `cacheSuite`, the tests every driver passes.
+
+## Setup
+
+Every driver (the leyyo `dsr` rule) has a class `Cache{Driver}` on `CacheBase<N, O, C>`, its setup
+`Cache{Driver}Setup`, an options type `Cache{Driver}Options` (with `prefix`), a config class
+`Cache{Driver}Config` and its FQN `CACHE_{DRIVER}_CONFIG`. `create(name?)` gives the setup; the
+name is `main` without one.
+
+| Method              | Takes                                                                               |
+| ------------------- | ----------------------------------------------------------------------------------- |
+| `.configure(value)` | required, once: the options, or the config (FQN, class or arrow), read at bootstrap |
+| `.native(options)`  | optional, once: the library's own options                                           |
+| `.attach()`         | adds the connection to the pool (`cache.get(name)`); it opens at bootstrap          |
+
+The config of a driver is an on-demand section: an application that gives options sets none of
+its keys. A connection named other than `main` reads `CACHE_{DRIVER}_{NAME}_*`.
 
 ## Health and metrics
 

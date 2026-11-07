@@ -1,6 +1,12 @@
 import './guard.ts';
 
-export { CacheConnection, type CacheOptions } from './connection.ts';
+export {
+  CACHE_DEFAULT_NAME,
+  CacheBase,
+  type CacheBaseLeyyo,
+  type CacheOptions,
+  type CacheSettings,
+} from './base.ts';
 export { CacheUnavailableError } from './errors/cache-unavailable.error.ts';
 export { CacheHost } from './host.ts';
 export {
@@ -11,4 +17,4 @@ export {
   type MetricFactory,
 } from './metrics.ts';
 export { cache, type CachePool } from './pool.ts';
-export { CacheSetup, type CacheFactory, type CacheSetupOptions } from './setup.ts';
+export { CacheSetup, type CacheFactory, type CacheSetupLeyyo } from './setup.ts';

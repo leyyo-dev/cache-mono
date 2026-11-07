@@ -41,12 +41,12 @@ workspaces share one version.
 
 ## Commands
 
-| Command                    | What it does                                                                                                        |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `npm run check`            | typecheck, lint, format check, knip and the tests                                                                   |
-| `npm run build`            | builds every workspace into its `dist/`                                                                             |
-| `npm test`                 | runs the tests; each driver suite runs only when its server is set (`REDIS_URL`, `IOREDIS_URL`, `MEMCACHED_SERVER`) |
-| `npm run test:dist`        | runs the tests against the built `dist/` output                                                                     |
-| `npm run fix`              | formats and fixes lint problems                                                                                     |
-| `leyyo commit "<message>"` | commits everything, raising the version of every workspace when needed                                              |
-| `leyyo publish`            | pushes, tests, builds and publishes every workspace the registry lacks                                              |
+| Command                    | What it does                                                                                                                          |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`            | typecheck, lint, format check, knip and the tests                                                                                     |
+| `npm run build`            | builds every workspace into its `dist/`                                                                                               |
+| `npm test`                 | runs the tests; each driver suite runs only when its server is set (`CACHE_REDIS_URL`, `CACHE_IOREDIS_URL`, `CACHE_MEMCACHED_SERVER`) |
+| `npm run test:dist`        | runs the tests against the built `dist/` output                                                                                       |
+| `npm run fix`              | formats and fixes lint problems                                                                                                       |
+| `leyyo commit "<message>"` | commits everything, raising the version of every workspace when needed                                                                |
+| `leyyo publish`            | pushes, tests, builds and publishes every workspace the registry lacks                                                                |

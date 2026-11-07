@@ -1,27 +1,27 @@
 import { DeveloperError } from '@leyyo/core';
-import type { CacheConnection } from './connection.ts';
+import { CACHE_DEFAULT_NAME, type CacheBase } from './base.ts';
 
 /** The cache connections of the process, by name. */
 export interface CachePool {
   /**
-   * The connection of the name (`default` when none is given).
+   * The connection of the name (`main` when none is given).
    * @throws {DeveloperError} `leyyo.cache.not-found` when there is none.
    */
-  get(name?: string): CacheConnection;
+  get(name?: string): CacheBase;
   /** The connection of the name, or `undefined`. */
-  find(name?: string): CacheConnection | undefined;
+  find(name?: string): CacheBase | undefined;
   /** Every connection, in the order they were attached. */
-  list(): CacheConnection[];
+  list(): CacheBase[];
   /** Only for tests: forgets every connection and setup without closing them. */
   $testReset(): void;
 }
 
 /** The pool with the methods the package uses itself; not exported from the package. */
 export class CachePoolImpl implements CachePool {
-  private readonly _connections = new Map<string, CacheConnection>();
+  private readonly _connections = new Map<string, CacheBase>();
   private readonly _pending = new Set<object>();
 
-  get(name = 'default'): CacheConnection {
+  get(name = CACHE_DEFAULT_NAME): CacheBase {
     const found = this._connections.get(name);
     if (found === undefined) {
       throw new DeveloperError('leyyo.cache.not-found', 'No cache connection of this name', {
@@ -31,11 +31,11 @@ export class CachePoolImpl implements CachePool {
     return found;
   }
 
-  find(name = 'default'): CacheConnection | undefined {
+  find(name = CACHE_DEFAULT_NAME): CacheBase | undefined {
     return this._connections.get(name);
   }
 
-  list(): CacheConnection[] {
+  list(): CacheBase[] {
     return [...this._connections.values()];
   }
 
@@ -49,11 +49,16 @@ export class CachePoolImpl implements CachePool {
     this._pending.add(setup);
   }
 
+  /** Forgets a setup that was built outside the pool (`CacheSetup.$leyyo.build()`). */
+  untrack(setup: object): void {
+    this._pending.delete(setup);
+  }
+
   /**
    * Adds an attached connection.
    * @throws {DeveloperError} `leyyo.cache.duplicate-name`.
    */
-  add(setup: object, connection: CacheConnection): void {
+  add(setup: object, connection: CacheBase): void {
     this._pending.delete(setup);
     if (this._connections.has(connection.name)) {
       throw new DeveloperError(

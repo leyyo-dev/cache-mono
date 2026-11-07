@@ -39,16 +39,23 @@ npm install @leyyo/core @leyyo/cache @leyyo/cache-memcached
 ```
 
 ```ts
-MemcachedCache.create('main').attach(); // MEMCACHED_SERVER
-MemcachedCache.create('pages')
-  .memcached({ server: 'cache-1:11211' })
-  .cache({ prefix: 'web' })
+import { CACHE_MEMCACHED_CONFIG, CacheMemcached } from '@leyyo/cache-memcached';
+
+CacheMemcached.create().configure(CACHE_MEMCACHED_CONFIG).attach(); // CACHE_MEMCACHED_SERVER
+CacheMemcached.create('pages')
+  .configure({ server: 'cache-1:11211', prefix: 'web' })
+  .native({ tls: {} }) // the options of memcache-client
   .attach();
 ```
 
-- `MEMCACHED_SERVER` (`MemcachedConfig`, `host:port`) is read when the connection opens, unless
-  `.memcached({ server })` gives one. The other options go to memcache-client as they are; Leyyo
-  sets `ignoreNotStored` and the lifetime of every write.
+| Key                      | Field                                   |
+| ------------------------ | --------------------------------------- |
+| `CACHE_MEMCACHED_SERVER` | `server`, `host:port`                   |
+| `CACHE_MEMCACHED_PREFIX` | `prefix`; the service name when missing |
+
+- memcache-client reads no variable of its own, so the keys have no aliases. The other options go
+  to memcache-client through `.native(...)`; Leyyo sets `ignoreNotStored` and the lifetime of every
+  write.
 - Memcached has no sets and no scripts. A key holds one encoded text (a value, a value with its
   revision, a retired revision or a set), and revision-guarded writes and sets read, check and
   write with CAS, retrying when another writer came first. After 16 lost rounds `setIfNewer`

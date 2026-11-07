@@ -3,7 +3,7 @@ import { config } from '@leyyo/core';
 import '@leyyo/app-infra';
 import { health } from '@leyyo/app-infra';
 import { CacheHost, cache } from '@leyyo/cache';
-import { MemoryCache } from '@leyyo/cache/testing';
+import { CacheMemory } from '@leyyo/cache/testing';
 
 afterEach(() => {
   cache.$testReset();
@@ -14,7 +14,7 @@ afterEach(() => {
 describe('[6.1] health checks', () => {
   it('[6.1.1] every connection gets a non-critical check once @leyyo/app-infra is loaded', async () => {
     config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
-    const main = MemoryCache.create('main').attach();
+    const main = CacheMemory.create('main').configure({}).attach();
     const host = new CacheHost();
     await host.connect();
     expect((await health.check()).components['cache-main']).toMatchObject({

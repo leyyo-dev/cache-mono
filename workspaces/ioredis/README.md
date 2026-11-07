@@ -41,16 +41,25 @@ npm install @leyyo/core @leyyo/cache @leyyo/cache-ioredis
 ```
 
 ```ts
-IoRedisCache.create('main').attach(); // IOREDIS_URL
-IoRedisCache.create('sessions').ioredis({ url: sessionsUrl }).cache({ prefix: 'auth' }).attach();
+import { CACHE_IOREDIS_CONFIG, CacheIoredis } from '@leyyo/cache-ioredis';
+
+CacheIoredis.create().configure(CACHE_IOREDIS_CONFIG).attach(); // CACHE_IOREDIS_URL, _PREFIX
+CacheIoredis.create('sessions')
+  .configure({ url: sessionsUrl, prefix: 'auth' })
+  .native({ sentinels, name: 'mymaster' }) // the options of ioredis
+  .attach();
 ```
 
-- `IOREDIS_URL` (`IoRedisConfig`, a secret) is read when the connection opens, unless
-  `.ioredis({ url })` gives one. It is not `REDIS_URL`, so both Redis drivers can be loaded in one
-  process.
-- The other options of `.ioredis(...)` go to ioredis as they are. Leyyo sets `lazyConnect` (the
-  connection opens at bootstrap), `enableOfflineQueue: false` and `keyPrefix` (the prefix comes from
-  `.cache({ prefix })`); given ones are ignored with a warning.
+| Key                    | Field                                               |
+| ---------------------- | --------------------------------------------------- |
+| `CACHE_IOREDIS_URL`    | `url`, `redis://user:password@host:6379/0` (secret) |
+| `CACHE_IOREDIS_PREFIX` | `prefix`; the service name when missing             |
+
+- Its keys are not `CACHE_REDIS_*`, so both Redis drivers can be loaded in one process. The URL is a
+  secret, so it has no alias.
+- `.native(...)` takes the options of ioredis as they are. Leyyo sets `lazyConnect` (the connection
+  opens at bootstrap), `enableOfflineQueue: false` and `keyPrefix` (the prefix comes from the
+  options); given ones are ignored with a warning.
 - Commands fail at once while the connection is down; the driver turns them into
   `CacheUnavailableError`. ioredis reconnects on its own.
 - Redis Cluster is not supported yet: the value and its revision live in two keys.

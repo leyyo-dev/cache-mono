@@ -1,11 +1,14 @@
-import { CacheConnection, CacheSetup, type CacheSetupOptions } from '@leyyo/cache';
+import { CacheBase, CacheSetup, type CacheOptions, type CacheSettings } from '@leyyo/cache';
 
 interface Entry {
   readonly value: string | Set<string>;
   readonly expiresAt: number;
 }
 
-/** What `MemoryCache` keeps: values, sets and remembered revisions. */
+/** The options of a memory cache: only the prefix. */
+export type CacheMemoryOptions = CacheOptions;
+
+/** What `CacheMemory` keeps: values, sets and remembered revisions. */
 export interface MemoryStore {
   readonly entries: Map<string, Entry>;
   readonly revisions: Map<string, { readonly revision: number; readonly expiresAt: number }>;
@@ -13,19 +16,27 @@ export interface MemoryStore {
 
 /**
  * A cache in the process's memory, for tests of code that uses a cache:
- * `MemoryCache.create().attach()`. Behaves like the Redis driver, TTLs included.
+ * `CacheMemory.create().configure({}).attach()`. Behaves like the Redis driver, TTLs included. It
+ * has no config: `.configure(...)` takes only options.
  */
-export class MemoryCache extends CacheConnection<MemoryStore> {
+export class CacheMemory extends CacheBase<MemoryStore> {
   private readonly _store: MemoryStore = { entries: new Map(), revisions: new Map() };
   private _isConnected = false;
 
   /** The setup of a memory cache. */
-  static create(name?: string): CacheSetup<MemoryCache> {
-    return new CacheSetup<MemoryCache>(name, (o, n) => new MemoryCache(n, o));
+  static create(name?: string): CacheSetup<CacheMemory, CacheMemoryOptions> {
+    return new CacheSetup<CacheMemory, CacheMemoryOptions>(
+      name,
+      (settings, n) => new CacheMemory(n, settings),
+      undefined,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<CacheSetupOptions> = {}) {
-    super('memory', name, options.cache);
+  protected constructor(
+    name: string,
+    settings: CacheSettings<CacheMemoryOptions, CacheMemoryOptions>,
+  ) {
+    super('memory', name, settings);
   }
 
   /**

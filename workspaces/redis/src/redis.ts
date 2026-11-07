@@ -1,5 +1,5 @@
-import { config, DeveloperError, logger } from '@leyyo/core';
-import { CacheConnection, CacheSetup, type CacheSetupOptions } from '@leyyo/cache';
+import { DeveloperError, logger } from '@leyyo/core';
+import { CacheBase, CacheSetup, type CacheSettings } from '@leyyo/cache';
 import {
   createClient,
   type RedisClientOptions,
@@ -9,7 +9,7 @@ import {
   type RedisScripts,
   type TypeMapping,
 } from 'redis';
-import { RedisConfig } from './config/redis.config.ts';
+import { CacheRedisConfig, type CacheRedisOptions } from './config.ts';
 
 /** The client of node-redis. */
 export type RedisClient = ReturnType<typeof createClient>;
@@ -26,18 +26,16 @@ export type RedisClusterClient = RedisClusterType<
   TypeMapping
 >;
 
-/** Options a Redis setup collects, by setup method. */
-export interface RedisSetupOptions extends CacheSetupOptions {
-  readonly redis?: RedisClientOptions;
-}
-
-/** The setup of `RedisCache`: `.redis(...)`, `.cache(...)`, `.attach()`. */
-export class RedisSetup extends CacheSetup<RedisCache, RedisSetupOptions> {
-  /** The options of node-redis's `createClient`, passed through; Leyyo sets `disableOfflineQueue`. */
-  redis(options: RedisClientOptions): this {
-    return this.set('redis', options);
-  }
-}
+/**
+ * The setup of `CacheRedis`: `.configure(...)`, `.native(...)` with the options of node-redis's
+ * `createClient` (Leyyo sets `url` from the options and `disableOfflineQueue`), `.attach()`.
+ */
+export class CacheRedisSetup extends CacheSetup<
+  CacheRedis,
+  CacheRedisOptions,
+  CacheRedisOptions,
+  RedisClientOptions
+> {}
 
 // Writes the value unless the remembered revision is higher; both keys get the TTL.
 const SET_IF_NEWER = `
@@ -63,33 +61,41 @@ const revisionKey = (key: string): string => `${key}#rev`;
 
 /**
  * A cache connection to Redis through node-redis:
- * `RedisCache.create('main').redis({ url }).cache({ prefix }).attach()`. Without a URL in code it
- * reads `REDIS_URL` when it connects. Commands fail at once while the connection is down
- * (no offline queue). The value and the revision of `setIfNewer` live in two keys, so Redis
+ * `CacheRedis.create().configure(CACHE_REDIS_CONFIG).attach()` reads `CACHE_REDIS_*`,
+ * `.configure({ url, prefix })` takes the options. Commands fail at once while the connection is
+ * down (no offline queue). The value and the revision of `setIfNewer` live in two keys, so Redis
  * Cluster is not supported yet.
  */
-export class RedisCache extends CacheConnection<RedisClient> {
-  private readonly _options: RedisClientOptions;
+export class CacheRedis extends CacheBase<RedisClient, CacheRedisOptions> {
+  private readonly _library: RedisClientOptions;
   private _client: RedisClient | undefined;
 
   /** The setup of a Redis cache. */
-  static create(name?: string): RedisSetup {
-    return new RedisSetup(name, (o, n) => new RedisCache(n, o));
+  static create(name?: string): CacheRedisSetup {
+    return new CacheRedisSetup(
+      name,
+      (settings, n, library) => new CacheRedis(n, settings, library),
+      CacheRedisConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<RedisSetupOptions>) {
-    super('redis', name, options.cache);
-    this._options = options.redis ?? {};
+  protected constructor(
+    name: string,
+    settings: CacheSettings<CacheRedisOptions, CacheRedisOptions>,
+    library: RedisClientOptions | undefined,
+  ) {
+    super('redis', name, settings, library);
+    this._library = library ?? {};
   }
 
   /**
    * The node-redis client.
-   * @throws {DeveloperError} `leyyo.cache.redis.not-connected` before `connect`.
+   * @throws {DeveloperError} `leyyo.cache.not-open` before `connect`.
    */
   get native(): RedisClient {
     if (this._client === undefined) {
       throw new DeveloperError(
-        'leyyo.cache.redis.not-connected',
+        'leyyo.cache.not-open',
         'The Redis client exists once the connection is opened',
         { cache: this.name },
       );
@@ -105,23 +111,18 @@ export class RedisCache extends CacheConnection<RedisClient> {
   }
 
   /**
-   * Opens the connection.
-   * @throws {DeveloperError} `leyyo.cache.redis.missing-url` when neither the code nor `REDIS_URL`
-   * gives a URL.
+   * Opens the connection, with the URL of the options (`.native(...)` cannot override it).
+   * @throws {ConfigLoadError} when the config of the connection is missing or wrong.
    */
   async connect(): Promise<void> {
     if (this._client?.isOpen === true) {
       return;
     }
-    const url = this._options.url ?? config.get(RedisConfig).url;
-    if (url === undefined) {
-      throw new DeveloperError(
-        'leyyo.cache.redis.missing-url',
-        'Give a Redis URL in .redis({ url }) or REDIS_URL',
-        { cache: this.name },
-      );
+    const { url } = this.resolved();
+    if (this._library.url !== undefined) {
+      log.warn('url of .native(...) is overridden by the options', { cache: this.name });
     }
-    const client = createClient({ ...this._options, url, disableOfflineQueue: true });
+    const client = createClient({ ...this._library, url, disableOfflineQueue: true });
     client.on('error', (e: unknown) => {
       log.warn('redis connection failed', e instanceof Error ? e : undefined, { cache: this.name });
     });

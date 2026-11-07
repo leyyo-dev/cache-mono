@@ -1,11 +1,38 @@
-import { BaseError, DeveloperError, systemInfo } from '@leyyo/core';
+import {
+  BaseError,
+  DeveloperError,
+  sourceSettings,
+  systemInfo,
+  type SourceSettings,
+} from '@leyyo/core';
 import { CacheUnavailableError } from './errors/cache-unavailable.error.ts';
 import { cacheMetrics, type CacheOp, type CacheResult } from './metrics.ts';
 
-/** Leyyo options of a cache connection (`.cache(...)`), the same for every driver. */
+/** The options every cache driver's options extend. */
 export interface CacheOptions {
   /** Prefix of every key; the service name by default, so keys read `<service>:<key>`. */
-  readonly prefix?: string;
+  readonly prefix?: string | undefined;
+}
+
+/** The name of a connection created without one. */
+export const CACHE_DEFAULT_NAME = 'main';
+
+/**
+ * Where a connection takes its settings from, given by its setup: the options themselves, or the
+ * config section to read them from at bootstrap (`SourceSettings` of `@leyyo/core`).
+ */
+export type CacheSettings<O extends object, C extends object> = SourceSettings<O, C>;
+
+/**
+ * What only the packages of leyyo use of a connection (`nam.1.6`), e.g. a package that shares an
+ * attached connection.
+ * @internal
+ */
+export interface CacheBaseLeyyo<O> {
+  /** The options of the connection, read from its config on the first call (after the load). */
+  options(): O;
+  /** What `.native(...)` gave the driver; `undefined` without it. */
+  readonly library: unknown;
 }
 
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
@@ -17,20 +44,33 @@ const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
  *
  * Values are strings: serializing is the caller's job. Writes always carry a TTL.
  */
-export abstract class CacheConnection<N = unknown> {
+export abstract class CacheBase<
+  N = unknown,
+  O extends CacheOptions = CacheOptions,
+  C extends object = O,
+> {
   /** The name of the connection, unique among the cache connections of the process. */
   readonly name: string;
   /** The driver, e.g. `redis`. */
   readonly tech: string;
-  /** Prefix of every key, without the trailing `:`. */
-  readonly prefix: string;
+  private readonly _settings: CacheSettings<O, C>;
+  private readonly _libraryGiven: unknown;
+  private _resolved: O | undefined;
+  private _prefix: string | undefined;
+  private _leyyo: CacheBaseLeyyo<O> | undefined;
 
   /**
-   * Takes the driver, the name and the Leyyo options.
+   * Takes the driver, the name, where the settings come from and what `.native(...)` gave. Options
+   * given in code are checked here; a config when it is read.
    * @throws {DeveloperError} `leyyo.cache.invalid-name`, `leyyo.cache.invalid-prefix`.
    */
-  protected constructor(tech: string, name: string | undefined, options: CacheOptions = {}) {
-    const given = name ?? 'default';
+  protected constructor(
+    tech: string,
+    name: string | undefined,
+    settings: CacheSettings<O, C>,
+    library?: unknown,
+  ) {
+    const given = name ?? CACHE_DEFAULT_NAME;
     if (!NAME.test(given)) {
       throw new DeveloperError(
         'leyyo.cache.invalid-name',
@@ -38,6 +78,57 @@ export abstract class CacheConnection<N = unknown> {
         { name: given },
       );
     }
+    this.tech = tech;
+    this.name = given;
+    this._settings = settings;
+    this._libraryGiven = library;
+    if ('options' in settings) {
+      this._prefix = this._prefixOf(settings.options);
+    }
+  }
+
+  /**
+   * The view of the connection for the packages of leyyo.
+   * @internal
+   */
+  get $leyyo(): CacheBaseLeyyo<O> {
+    this._leyyo ??= { options: () => this.resolved(), library: this._libraryGiven };
+    return this._leyyo;
+  }
+
+  /**
+   * Prefix of every key, without the trailing `:`.
+   * @throws {ConfigLoadError} and {DeveloperError} of the config, read here when it is not yet.
+   */
+  get prefix(): string {
+    this._prefix ??= this._prefixOf(this.resolved());
+    return this._prefix;
+  }
+
+  /**
+   * The options, resolved once: those given in code, or the values of the config, read after the
+   * config is loaded. Drivers read them when they connect.
+   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.cache.wrong-config`,
+   * `leyyo.cache.invalid-prefix`.
+   */
+  protected resolved(): O {
+    if (this._resolved === undefined) {
+      const read = sourceSettings.read(this._settings, { area: 'cache', name: this.name });
+      this._resolved = 'options' in read ? read.options : this.toOptions(read.config);
+      this._prefix ??= this._prefixOf(this._resolved);
+    }
+    return this._resolved;
+  }
+
+  /**
+   * The options of a config: the config itself by default, since the config class implements the
+   * options interface (`C` = `O`). A driver whose config differs (`dsr.3.5`) turns it here.
+   */
+  protected toOptions(values: C): O {
+    return values as unknown as O;
+  }
+
+  private _prefixOf(options: O): string {
     const prefix = options.prefix ?? systemInfo.serviceName;
     if (prefix === undefined || prefix === '' || prefix.endsWith(':')) {
       throw new DeveloperError(
@@ -46,18 +137,19 @@ export abstract class CacheConnection<N = unknown> {
         { prefix },
       );
     }
-    this.tech = tech;
-    this.name = given;
-    this.prefix = prefix;
+    return prefix;
   }
 
-  /** The client of the driver's library, for what Leyyo does not offer. */
+  /**
+   * The client of the driver's library, for what Leyyo does not offer.
+   * @throws {DeveloperError} `leyyo.cache.not-open` before the connection is open.
+   */
   abstract get native(): N;
 
   /** Whether the connection is open and commands can be sent. */
   abstract get isConnected(): boolean;
 
-  /** Opens the connection; the lifecycle calls it at bootstrap. */
+  /** Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. */
   abstract connect(): Promise<void>;
 
   /** Closes the connection; the lifecycle calls it at shutdown. */

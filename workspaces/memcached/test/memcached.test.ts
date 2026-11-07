@@ -1,30 +1,33 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DeveloperError } from '@leyyo/core';
+import { config, DeveloperError, envSource } from '@leyyo/core';
 import { cacheSuite } from '@leyyo/cache/testing';
-import { MemcachedCache } from '@leyyo/cache-memcached';
+import { CacheMemcached, CacheMemcachedConfig } from '@leyyo/cache-memcached';
 
-// Runs against a real server when MEMCACHED_SERVER is set (e.g. the local docker Memcached);
-// skipped otherwise.
-const server = process.env['MEMCACHED_SERVER'];
+// Runs against a real server when CACHE_MEMCACHED_SERVER is set (e.g. the local docker server); skipped
+// otherwise.
+const isSet = process.env['CACHE_MEMCACHED_SERVER'] !== undefined;
 
-describe.skipIf(server === undefined)('[2] memcached', () => {
-  cacheSuite(2, (prefix) =>
-    MemcachedCache.create(prefix)
-      .memcached({ server: server ?? '' })
-      .cache({ prefix })
-      .attach(),
-  );
+/** The options of the connection: its config, read from the environment, with the prefix. */
+const optionsOf = (prefix: string) => ({ server: config.get(CacheMemcachedConfig).server, prefix });
+
+describe.skipIf(!isSet)('[2] memcached', () => {
+  beforeAll(() => {
+    config.load({ sources: [envSource()] });
+  });
+
+  cacheSuite(2, (prefix) => CacheMemcached.create(prefix).configure(optionsOf(prefix)).attach());
 });
 
-describe.skipIf(server === undefined)('[4.1] memcached only', () => {
+describe.skipIf(!isSet)('[4.1] memcached only', () => {
+  beforeAll(() => {
+    config.load({ sources: [envSource()] });
+  });
+
   const prefix = `mc-${String(process.pid)}-${String(Date.now())}`;
-  let mc: MemcachedCache;
+  let mc: CacheMemcached;
 
   beforeAll(async () => {
-    mc = MemcachedCache.create('only')
-      .memcached({ server: server ?? '' })
-      .cache({ prefix })
-      .attach();
+    mc = CacheMemcached.create('only').configure(optionsOf(prefix)).attach();
     await mc.connect();
   });
 

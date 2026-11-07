@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DeveloperError } from '@leyyo/core';
-import { CacheUnavailableError, type CacheConnection } from '@leyyo/cache';
+import { CacheUnavailableError, type CacheBase } from '@leyyo/cache';
 
 /**
  * Opens a fresh connection for the suite. `prefix` is unique per call, so suites never see each
  * other's keys on a shared server.
  */
-export type CacheSuiteFactory = (prefix: string) => CacheConnection | Promise<CacheConnection>;
+export type CacheSuiteFactory = (prefix: string) => CacheBase | Promise<CacheBase>;
 
 const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => {
@@ -15,12 +15,12 @@ const wait = (ms: number): Promise<void> =>
 
 /**
  * The behaviour every cache driver must have:
- * `cacheSuite(1, (prefix) => RedisCache.create(prefix).cache({ prefix }).attach())`.
+ * `cacheSuite(1, (prefix) => CacheRedis.create(prefix).configure({ url, prefix }).attach())`.
  * The suite connects and closes the connection itself.
  */
 export function cacheSuite(file: number, create: CacheSuiteFactory): void {
   const prefix = `suite-${String(process.pid)}-${String(Date.now())}`;
-  let cache: CacheConnection;
+  let cache: CacheBase;
 
   beforeAll(async () => {
     cache = await create(prefix);

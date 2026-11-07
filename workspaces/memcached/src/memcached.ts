@@ -1,37 +1,26 @@
-import { config, DeveloperError, logger } from '@leyyo/core';
-import {
-  CacheConnection,
-  CacheSetup,
-  CacheUnavailableError,
-  type CacheSetupOptions,
-} from '@leyyo/cache';
+import { DeveloperError, logger } from '@leyyo/core';
+import { CacheBase, CacheSetup, CacheUnavailableError, type CacheSettings } from '@leyyo/cache';
 import {
   MemcacheClient,
   type MemcacheClientOptions,
   type MultiRetrievalResponse,
   type RetrievalCommandResponse,
 } from 'memcache-client';
-import { MemcachedConfig } from './config/memcached.config.ts';
+import { CacheMemcachedConfig, type CacheMemcachedOptions } from './config.ts';
 
-/** The options of `.memcached(...)`: those of memcache-client, its `server` optional. */
-export type MemcachedOptions = Omit<MemcacheClientOptions, 'server'> &
-  Partial<Pick<MemcacheClientOptions, 'server'>>;
+/** What `.native(...)` takes: the options of memcache-client, without the server of the options. */
+export type CacheMemcachedNative = Omit<MemcacheClientOptions, 'server'>;
 
-/** Options a Memcached setup collects, by setup method. */
-export interface MemcachedSetupOptions extends CacheSetupOptions {
-  readonly memcached?: MemcachedOptions;
-}
-
-/** The setup of `MemcachedCache`: `.memcached(...)`, `.cache(...)`, `.attach()`. */
-export class MemcachedSetup extends CacheSetup<MemcachedCache, MemcachedSetupOptions> {
-  /**
-   * The options of memcache-client, passed through; `MEMCACHED_SERVER` when `server` is missing.
-   * Leyyo sets `ignoreNotStored` and the lifetime of every write.
-   */
-  memcached(options: MemcachedOptions): this {
-    return this.set('memcached', options);
-  }
-}
+/**
+ * The setup of `CacheMemcached`: `.configure(...)`, `.native(...)` with the options of
+ * memcache-client (Leyyo sets `ignoreNotStored` and the lifetime of every write), `.attach()`.
+ */
+export class CacheMemcachedSetup extends CacheSetup<
+  CacheMemcached,
+  CacheMemcachedOptions,
+  CacheMemcachedOptions,
+  CacheMemcachedNative
+> {}
 
 /** What a key holds, decoded from its stored text. */
 type Entry =
@@ -59,36 +48,44 @@ const log = logger.named('leyyo.cache.memcached');
 
 /**
  * A cache connection to Memcached through memcache-client:
- * `MemcachedCache.create('main').memcached({ server }).cache({ prefix }).attach()`. Without a
- * server in code it reads `MEMCACHED_SERVER` when it connects.
+ * `CacheMemcached.create().configure(CACHE_MEMCACHED_CONFIG).attach()` reads `CACHE_MEMCACHED_*`,
+ * `.configure({ server, prefix })` takes the options.
  *
  * Memcached has no sets and no scripts, so a key holds one encoded text: a value, a value with its
  * revision, a retired revision or a set. Revision-guarded writes and sets read, check and write
  * with CAS, retrying when another writer came first; a plain `set` replaces a remembered revision.
  * memcache-client has no SASL; use TLS (`tls`) and a private network.
  */
-export class MemcachedCache extends CacheConnection<MemcacheClient> {
-  private readonly _options: MemcachedOptions;
+export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOptions> {
+  private readonly _library: CacheMemcachedNative;
   private _client: MemcacheClient | undefined;
 
   /** The setup of a Memcached cache. */
-  static create(name?: string): MemcachedSetup {
-    return new MemcachedSetup(name, (o, n) => new MemcachedCache(n, o));
+  static create(name?: string): CacheMemcachedSetup {
+    return new CacheMemcachedSetup(
+      name,
+      (settings, n, library) => new CacheMemcached(n, settings, library),
+      CacheMemcachedConfig,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<MemcachedSetupOptions>) {
-    super('memcached', name, options.cache);
-    this._options = options.memcached ?? {};
+  protected constructor(
+    name: string,
+    settings: CacheSettings<CacheMemcachedOptions, CacheMemcachedOptions>,
+    library: CacheMemcachedNative | undefined,
+  ) {
+    super('memcached', name, settings, library);
+    this._library = library ?? {};
   }
 
   /**
    * The memcache-client client.
-   * @throws {DeveloperError} `leyyo.cache.memcached.not-connected` before `connect`.
+   * @throws {DeveloperError} `leyyo.cache.not-open` before `connect`.
    */
   get native(): MemcacheClient {
     if (this._client === undefined) {
       throw new DeveloperError(
-        'leyyo.cache.memcached.not-connected',
+        'leyyo.cache.not-open',
         'The Memcached client exists once the connection is opened',
         { cache: this.name },
       );
@@ -104,29 +101,21 @@ export class MemcachedCache extends CacheConnection<MemcacheClient> {
   }
 
   /**
-   * Opens the connection and asks the server for its version.
-   * @throws {DeveloperError} `leyyo.cache.memcached.missing-server` when neither the code nor
-   * `MEMCACHED_SERVER` gives a server.
+   * Opens the connection to the server of the options and asks it for its version.
+   * @throws {ConfigLoadError} when the config of the connection is missing or wrong.
    */
   async connect(): Promise<void> {
     if (this._client !== undefined) {
       return;
     }
-    const server = this._options.server ?? config.get(MemcachedConfig).server;
-    if (server === undefined) {
-      throw new DeveloperError(
-        'leyyo.cache.memcached.missing-server',
-        'Give a Memcached server in .memcached({ server }) or MEMCACHED_SERVER',
-        { cache: this.name },
-      );
-    }
-    if (this._options.ignoreNotStored !== undefined) {
+    const { server } = this.resolved();
+    if (this._library.ignoreNotStored !== undefined) {
       log.warn('memcache-client options owned by leyyo are ignored', {
         cache: this.name,
         ignored: ['ignoreNotStored'],
       });
     }
-    const client = new MemcacheClient({ ...this._options, server, ignoreNotStored: false });
+    const client = new MemcacheClient({ ...this._library, server, ignoreNotStored: false });
     try {
       await client.version();
     } catch (e) {

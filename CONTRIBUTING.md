@@ -22,9 +22,13 @@ The code rules of leyyo/common-mono's `CONTRIBUTING.md` apply here as they are: 
 every export, `.ts` extensions in relative imports, `import type`, full strictness, no `any`,
 standard TC39 decorators, `@leyyo/core` imported first.
 
-- Cache connections are not providers (`prv.6.1`): a driver extends `CacheConnection` and its
-  setup `CacheSetup`; `.attach()` adds the connection to the pool (`cache.get(name)`), and
-  `CacheHost` opens and closes them with the lifecycle.
+- Cache connections are not providers (`prv.6.1`); the drivers follow the leyyo `dsr` rule. A
+  driver `Cache{Driver}` extends `CacheBase<N, O, C>`, its setup `Cache{Driver}Setup` extends
+  `CacheSetup`; it has an options type with `prefix`, an on-demand config class
+  `Cache{Driver}Config` (`CACHE_{DRIVER}_*`) and its FQN. `.configure(...)` takes the options or the
+  config, `.native(...)` the library's own options; `.attach()` adds the connection to the pool
+  (`cache.get(name)`, `main` without a name), and `CacheHost` opens and closes them with the
+  lifecycle. The memory cache, `CacheMemory`, has no config.
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
   `index.ts`.
 
@@ -32,7 +36,7 @@ standard TC39 decorators, `@leyyo/core` imported first.
 
 - Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids.
 - Every driver runs the shared suite of `@leyyo/cache/testing` (`cacheSuite`) against a real
-  server when its server is set (`REDIS_URL`, `IOREDIS_URL`, `MEMCACHED_SERVER`), and is skipped otherwise.
+  server when its server is set (`CACHE_REDIS_URL`, `CACHE_IOREDIS_URL`, `CACHE_MEMCACHED_SERVER`), and is skipped otherwise.
 
 ## Before committing
 

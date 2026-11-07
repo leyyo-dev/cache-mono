@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { config } from '@leyyo/core';
 import { MetricsService } from '@leyyo/app-infra';
 import { CacheUnavailableError, cache, cacheMetrics } from '@leyyo/cache';
-import { MemoryCache } from '@leyyo/cache/testing';
+import { CacheMemory } from '@leyyo/cache/testing';
 
 afterEach(() => {
   cacheMetrics.$testReset();
@@ -16,7 +16,7 @@ describe('[7.1] metrics', () => {
     const service = new MetricsService();
     cacheMetrics.attach(service);
     cacheMetrics.attach(service);
-    const main = MemoryCache.create('main').cache({ prefix: 'test' }).attach();
+    const main = CacheMemory.create('main').configure({ prefix: 'test' }).attach();
     await main.connect();
     await main.set('a', '1', 60);
     await main.get('a');
