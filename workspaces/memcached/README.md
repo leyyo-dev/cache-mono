@@ -41,7 +41,7 @@ npm install @leyyo/core @leyyo/cache @leyyo/cache-memcached
 ```ts
 import { CACHE_MEMCACHED_CONFIG, CacheMemcached } from '@leyyo/cache-memcached';
 
-CacheMemcached.create().configure(CACHE_MEMCACHED_CONFIG).attach(); // CACHE_MEMCACHED_SERVER
+CacheMemcached.configure(CACHE_MEMCACHED_CONFIG); // CACHE_MEMCACHED_SERVER
 CacheMemcached.create('pages')
   .configure({ server: 'cache-1:11211', prefix: 'web' })
   .native({ tls: {} }) // the options of memcache-client

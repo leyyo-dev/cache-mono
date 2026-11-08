@@ -41,8 +41,8 @@ npm install @leyyo/core @leyyo/cache @leyyo/cache-redis
 ```ts
 import { CACHE_REDIS_CONFIG, CacheRedis } from '@leyyo/cache-redis';
 
-CacheRedis.create().configure(CACHE_REDIS_CONFIG).attach(); // CACHE_REDIS_URL, CACHE_REDIS_PREFIX
-CacheRedis.create('sessions').configure({ url: sessionsUrl, prefix: 'auth' }).attach(); // options
+CacheRedis.configure(CACHE_REDIS_CONFIG); // CACHE_REDIS_URL, CACHE_REDIS_PREFIX
+CacheRedis.named('sessions').configure({ url: sessionsUrl, prefix: 'auth' }); // options
 ```
 
 | Key                  | Field                                               |

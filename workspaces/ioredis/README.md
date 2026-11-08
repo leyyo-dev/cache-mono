@@ -43,7 +43,7 @@ npm install @leyyo/core @leyyo/cache @leyyo/cache-ioredis
 ```ts
 import { CACHE_IOREDIS_CONFIG, CacheIoredis } from '@leyyo/cache-ioredis';
 
-CacheIoredis.create().configure(CACHE_IOREDIS_CONFIG).attach(); // CACHE_IOREDIS_URL, _PREFIX
+CacheIoredis.configure(CACHE_IOREDIS_CONFIG); // CACHE_IOREDIS_URL, _PREFIX
 CacheIoredis.create('sessions')
   .configure({ url: sessionsUrl, prefix: 'auth' })
   .native({ sentinels, name: 'mymaster' }) // the options of ioredis

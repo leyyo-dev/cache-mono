@@ -30,7 +30,7 @@ input and turns the driver's failures into `CacheUnavailableError` (503).
 import { cache } from '@leyyo/cache';
 import { CACHE_REDIS_CONFIG, CacheRedis } from '@leyyo/cache-redis';
 
-CacheRedis.create().configure(CACHE_REDIS_CONFIG).attach(); // `main`, reads CACHE_REDIS_* at bootstrap
+CacheRedis.configure(CACHE_REDIS_CONFIG); // `main`, reads CACHE_REDIS_* at bootstrap
 
 const main = cache.get('main');
 await main.set('order:1', json, 600);
