@@ -6,7 +6,7 @@ import {
   type MultiRetrievalResponse,
   type RetrievalCommandResponse,
 } from 'memcache-client';
-import { CacheMemcachedConfig, type CacheMemcachedOptions } from './config.ts';
+import { CacheMemcachedConfig, type CacheMemcachedOptions } from './config/memcached.config.ts';
 
 /** What `.native(...)` takes: the options of memcache-client, without the server of the options. */
 export type CacheMemcachedNative = Omit<MemcacheClientOptions, 'server'>;

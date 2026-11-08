@@ -9,7 +9,7 @@ import {
   type RedisScripts,
   type TypeMapping,
 } from 'redis';
-import { CacheRedisConfig, type CacheRedisOptions } from './config.ts';
+import { CacheRedisConfig, type CacheRedisOptions } from './config/redis.config.ts';
 
 /** The client of node-redis. */
 export type RedisClient = ReturnType<typeof createClient>;

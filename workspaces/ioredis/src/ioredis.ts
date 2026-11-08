@@ -1,7 +1,7 @@
 import { DeveloperError, logger } from '@leyyo/core';
 import { CacheBase, CacheSetup, type CacheSettings } from '@leyyo/cache';
 import { Redis, type RedisOptions } from 'ioredis';
-import { CacheIoredisConfig, type CacheIoredisOptions } from './config.ts';
+import { CacheIoredisConfig, type CacheIoredisOptions } from './config/ioredis.config.ts';
 
 /**
  * The setup of `CacheIoredis`: `.configure(...)`, `.native(...)` with the options of ioredis
