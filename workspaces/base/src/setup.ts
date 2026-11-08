@@ -64,6 +64,12 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
     this._name = name ?? CACHE_DEFAULT_NAME;
     this._create = create;
     this._own = own;
+    attachGuard.check({
+      kind: 'cache',
+      name: this._name,
+      owner: '@leyyo/cache',
+      skipCreator: true,
+    });
     cachePool.track(this);
   }
 

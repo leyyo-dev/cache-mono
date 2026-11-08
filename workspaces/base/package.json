@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cache",
-  "version": "4.1.20",
+  "version": "4.1.21",
   "description": "The cache base of the Leyyo platform for Node.js: named connections, keys with TTL, revision-guarded writes and the shared driver tests",
   "keywords": [
     "leyyo",
@@ -58,7 +58,7 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.92",
+    "@leyyo/core": "^4.1.108",
     "vitest": "^5.0.0",
     "@leyyo/app-infra": "^0.1.9"
   },
@@ -71,7 +71,7 @@
     }
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.92",
+    "@leyyo/core": "^4.1.108",
     "@leyyo/app-infra": "^0.1.9",
     "@leyyo/common-http": "^4.1.92",
     "@leyyo/server": "^4.1.34"
