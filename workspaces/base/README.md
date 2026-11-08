@@ -92,6 +92,25 @@ the metrics endpoint:
 its keys, every other request counts once. `ping` is not measured. Without `@leyyo/app-infra`
 nothing is measured.
 
+## Hooks
+
+An application that keeps a registry of its sources (or any other listener) attaches hooks to the
+pool; they are told when a cache connection opens and closes:
+
+```ts
+cache.hook({ opened: (e) => registry.add(e), closed: (e) => registry.remove(e) });
+cache.hook(transport, { digestKey: { id: 'k1', secret: hookKey } }); // a HookTransport
+```
+
+`opened` (`SourceOpened`) carries the area (`cache`), the driver (`tech`, its class), the name, how
+it was configured (options or a config, its section and where each key came from), the resolved
+options and whether `.native(...)` was given; `closed` (`SourceClosed`) carries how long it was
+open. A field marked `@Secret()` in the driver's config (the Redis URL, which may hold a password)
+goes out as an HMAC digest with the hook's `digestKey`, and is left out without one; objects only
+code gives are left out too. A transport sends them on `cache.opened` and `cache.closed`. Hooks
+never delay or fail the cache connection; nothing is built while none is attached. The contract is
+in `docs/hooks.md` of leyyo/common-mono.
+
 <!-- lists:start -->
 
 ## Environment variables

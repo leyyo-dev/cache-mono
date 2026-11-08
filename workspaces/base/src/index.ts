@@ -8,6 +8,8 @@ export {
   type CacheSettings,
 } from './base.ts';
 export { CacheUnavailableError } from './errors/cache-unavailable.error.ts';
+export type { SecretDigest, SourceClosed, SourceOpened } from '@leyyo/core';
+export type { CacheHook } from './hooks.ts';
 export { CacheHost } from './host.ts';
 export {
   cacheMetrics,

@@ -104,7 +104,7 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
    * Opens the connection to the server of the options and asks it for its version.
    * @throws {ConfigLoadError} when the config of the connection is missing or wrong.
    */
-  async connect(): Promise<void> {
+  protected async open(): Promise<void> {
     if (this._client !== undefined) {
       return;
     }
@@ -125,10 +125,8 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
     this._client = client;
   }
 
-  /**
-   *
-   */
-  close(): Promise<void> {
+  /** Closes the connection. */
+  protected shut(): Promise<void> {
     const client = this._client;
     this._client = undefined;
     client?.shutdown();

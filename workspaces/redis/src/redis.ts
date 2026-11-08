@@ -114,7 +114,7 @@ export class CacheRedis extends CacheBase<RedisClient, CacheRedisOptions> {
    * Opens the connection, with the URL of the options (`.native(...)` cannot override it).
    * @throws {ConfigLoadError} when the config of the connection is missing or wrong.
    */
-  async connect(): Promise<void> {
+  protected async open(): Promise<void> {
     if (this._client?.isOpen === true) {
       return;
     }
@@ -130,10 +130,8 @@ export class CacheRedis extends CacheBase<RedisClient, CacheRedisOptions> {
     await client.connect();
   }
 
-  /**
-   *
-   */
-  async close(): Promise<void> {
+  /** Closes the connection. */
+  protected async shut(): Promise<void> {
     const client = this._client;
     this._client = undefined;
     if (client?.isOpen === true) {

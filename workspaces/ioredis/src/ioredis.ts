@@ -96,7 +96,7 @@ export class CacheIoredis extends CacheBase<Redis, CacheIoredisOptions> {
    * Opens the connection with the URL of the options.
    * @throws {ConfigLoadError} when the config of the connection is missing or wrong.
    */
-  async connect(): Promise<void> {
+  protected async open(): Promise<void> {
     if (this._client !== undefined) {
       return;
     }
@@ -129,10 +129,8 @@ export class CacheIoredis extends CacheBase<Redis, CacheIoredisOptions> {
     }
   }
 
-  /**
-   *
-   */
-  async close(): Promise<void> {
+  /** Closes the connection. */
+  protected async shut(): Promise<void> {
     const client = this._client;
     this._client = undefined;
     if (client === undefined) {

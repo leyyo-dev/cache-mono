@@ -53,18 +53,14 @@ export class CacheMemory extends CacheBase<MemoryStore> {
     return this._isConnected;
   }
 
-  /**
-   *
-   */
-  connect(): Promise<void> {
+  /** Opens the connection. */
+  protected open(): Promise<void> {
     this._isConnected = true;
     return Promise.resolve();
   }
 
-  /**
-   *
-   */
-  close(): Promise<void> {
+  /** Closes the connection. */
+  protected shut(): Promise<void> {
     this._isConnected = false;
     return Promise.resolve();
   }

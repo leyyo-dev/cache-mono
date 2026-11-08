@@ -1,11 +1,13 @@
 import {
   BaseError,
   DeveloperError,
+  sourceHookTool,
   sourceSettings,
   systemInfo,
   type SourceSettings,
 } from '@leyyo/core';
 import { CacheUnavailableError } from './errors/cache-unavailable.error.ts';
+import { cacheHooks } from './hooks.ts';
 import { cacheMetrics, type CacheOp, type CacheResult } from './metrics.ts';
 
 /** The options every cache driver's options extend. */
@@ -58,6 +60,7 @@ export abstract class CacheBase<
   private _resolved: O | undefined;
   private _prefix: string | undefined;
   private _leyyo: CacheBaseLeyyo<O> | undefined;
+  private _openedAt: number | undefined;
 
   /**
    * Takes the driver, the name, where the settings come from and what `.native(...)` gave. Options
@@ -149,11 +152,58 @@ export abstract class CacheBase<
   /** Whether the connection is open and commands can be sent. */
   abstract get isConnected(): boolean;
 
-  /** Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. */
-  abstract connect(): Promise<void>;
+  /**
+   * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Once it
+   * is open, the hooks of `cache.hook(...)` are told (`opened`), without waiting for them.
+   * @throws {ConfigLoadError} when the config of the connection is missing or wrong, and what the
+   * driver's library throws.
+   */
+  async connect(): Promise<void> {
+    await this.open();
+    if (this._openedAt !== undefined) {
+      return;
+    }
+    this._openedAt = Date.now();
+    if (!cacheHooks.isEmpty) {
+      sourceHookTool.opened(cacheHooks, {
+        area: 'cache',
+        tech: this.tech,
+        name: this.name,
+        driver: this,
+        settings: this._settings,
+        options: this.resolved(),
+        library: this._libraryGiven,
+      });
+    }
+  }
 
-  /** Closes the connection; the lifecycle calls it at shutdown. */
-  abstract close(): Promise<void>;
+  /**
+   * Closes the connection; the lifecycle calls it at shutdown. The hooks of `cache.hook(...)` are
+   * told (`closed`), without waiting for them.
+   */
+  async close(): Promise<void> {
+    try {
+      await this.shut();
+    } finally {
+      // The connection counts as closed even when the library failed to close it.
+      const openedAt = this._openedAt;
+      this._openedAt = undefined;
+      if (openedAt !== undefined && !cacheHooks.isEmpty) {
+        sourceHookTool.closed(cacheHooks, {
+          area: 'cache',
+          tech: this.tech,
+          name: this.name,
+          openedAt,
+        });
+      }
+    }
+  }
+
+  /** Opens the connection of the driver's library; does nothing when it is open. */
+  protected abstract open(): Promise<void>;
+
+  /** Closes the connection of the driver's library; does nothing when it is closed. */
+  protected abstract shut(): Promise<void>;
 
   /**
    * Answers when the server does; for health checks.

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cache-ioredis",
-  "version": "4.1.18",
+  "version": "4.1.19",
   "description": "The ioredis driver of the Leyyo cache: a named Redis connection through ioredis",
   "keywords": [
     "leyyo",
@@ -55,11 +55,11 @@
   },
   "peerDependencies": {
     "@leyyo/cache": "^4.1.0",
-    "@leyyo/core": "^4.1.78"
+    "@leyyo/core": "^4.1.81"
   },
   "devDependencies": {
     "@leyyo/cache": "*",
-    "@leyyo/core": "^4.1.78"
+    "@leyyo/core": "^4.1.81"
   },
   "dependencies": {
     "ioredis": "^6.0.0"

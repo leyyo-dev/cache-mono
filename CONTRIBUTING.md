@@ -29,6 +29,11 @@ standard TC39 decorators, `@leyyo/core` imported first.
   config, `.native(...)` the library's own options; `.attach()` adds the connection to the pool
   (`cache.get(name)`, `main` without a name), and `CacheHost` opens and closes them with the
   lifecycle. The memory cache, `CacheMemory`, has no config.
+- Hooks (`docs/hooks.md` of leyyo/common-mono): `cache.hook(...)` adds to the `HookSet<CacheHook>`
+  of `src/hooks.ts`. The base's `connect()` calls the driver's `open()` and sends `opened` through
+  `sourceHookTool` the first time it is open; `close()` calls the driver's `shut()` and sends
+  `closed`. Drivers implement `open` and `shut`, never `connect` or `close`. `cache.$testReset()`
+  forgets the hooks too.
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
   `index.ts`.
 

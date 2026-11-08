@@ -1,5 +1,6 @@
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, type HookTransport, type TransportHookOptions } from '@leyyo/core';
 import { CACHE_DEFAULT_NAME, type CacheBase } from './base.ts';
+import { cacheHooks, type CacheHook } from './hooks.ts';
 
 /** The cache connections of the process, by name. */
 export interface CachePool {
@@ -12,7 +13,16 @@ export interface CachePool {
   find(name?: string): CacheBase | undefined;
   /** Every connection, in the order they were attached. */
   list(): CacheBase[];
-  /** Only for tests: forgets every connection and setup without closing them. */
+  /**
+   * Attaches a hook, told when a connection opens and closes: an object of `CacheHook`, or a
+   * transport whose `send` takes the events on `cache.opened` and `cache.closed`. With a
+   * `digestKey`, secrets of the config (`@Secret()`) go out as digests; without it they are left
+   * out. Only the application attaches.
+   * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
+   * `leyyo.core.pool.attach-from-package`.
+   */
+  hook(hook: CacheHook | HookTransport, options?: TransportHookOptions): void;
+  /** Only for tests: forgets every connection, setup and hook without closing them. */
   $testReset(): void;
 }
 
@@ -39,9 +49,14 @@ export class CachePoolImpl implements CachePool {
     return [...this._connections.values()];
   }
 
+  hook(hook: CacheHook | HookTransport, options?: TransportHookOptions): void {
+    cacheHooks.add(hook, options);
+  }
+
   $testReset(): void {
     this._connections.clear();
     this._pending.clear();
+    cacheHooks.$testReset();
   }
 
   /** Remembers a setup until it is attached. */
