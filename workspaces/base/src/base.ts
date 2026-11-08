@@ -5,9 +5,10 @@ import {
   sourceSettings,
   systemInfo,
   type SourceSettings,
+  type HookSet,
 } from '@leyyo/core';
 import { CacheUnavailableError } from './errors/cache-unavailable.error.ts';
-import { cacheHooks } from './hooks.ts';
+import { cacheHooks, type CacheHook } from './hooks.ts';
 import { cacheMetrics, type CacheOp, type CacheResult } from './metrics.ts';
 
 /** The options every cache driver's options extend. */
@@ -35,6 +36,11 @@ export interface CacheBaseLeyyo<O> {
   options(): O;
   /** What `.native(...)` gave the driver; `undefined` without it. */
   readonly library: unknown;
+  /**
+   * Gives the cache the hooks of its own (`.hook(...)` of its setup); its setup calls it
+   * before it opens.
+   */
+  setHooks(own: HookSet<CacheHook>): void;
 }
 
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
@@ -61,6 +67,7 @@ export abstract class CacheBase<
   private _prefix: string | undefined;
   private _leyyo: CacheBaseLeyyo<O> | undefined;
   private _openedAt: number | undefined;
+  private _ownHooks: HookSet<CacheHook> | undefined;
 
   /**
    * Takes the driver, the name, where the settings come from and what `.native(...)` gave. Options
@@ -95,7 +102,13 @@ export abstract class CacheBase<
    * @internal
    */
   get $leyyo(): CacheBaseLeyyo<O> {
-    this._leyyo ??= { options: () => this.resolved(), library: this._libraryGiven };
+    this._leyyo ??= {
+      options: () => this.resolved(),
+      library: this._libraryGiven,
+      setHooks: (own) => {
+        this._ownHooks = own;
+      },
+    };
     return this._leyyo;
   }
 
@@ -154,7 +167,9 @@ export abstract class CacheBase<
 
   /**
    * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Once it
-   * is open, the hooks of `cache.hook(...)` are told (`opened`), without waiting for them.
+   * is open, the hooks are told (`opened`), without waiting for them: the connection's own
+   * (`.hook(...)` of its setup) when it has any, else those of `cache.hook(...)` and of every data
+   * source.
    * @throws {ConfigLoadError} when the config of the connection is missing or wrong, and what the
    * driver's library throws.
    */
@@ -164,17 +179,16 @@ export abstract class CacheBase<
       return;
     }
     this._openedAt = Date.now();
-    if (!cacheHooks.isEmpty) {
-      sourceHookTool.opened(cacheHooks, {
-        area: 'cache',
-        tech: this.tech,
-        name: this.name,
-        driver: this,
-        settings: this._settings,
-        options: this.resolved(),
-        library: this._libraryGiven,
-      });
-    }
+    sourceHookTool.opened(cacheHooks, {
+      area: 'cache',
+      tech: this.tech,
+      name: this.name,
+      driver: this,
+      settings: this._settings,
+      options: this.resolved(),
+      library: this._libraryGiven,
+      own: this._ownHooks,
+    });
   }
 
   /**
@@ -188,12 +202,13 @@ export abstract class CacheBase<
       // The connection counts as closed even when the library failed to close it.
       const openedAt = this._openedAt;
       this._openedAt = undefined;
-      if (openedAt !== undefined && !cacheHooks.isEmpty) {
+      if (openedAt !== undefined) {
         sourceHookTool.closed(cacheHooks, {
           area: 'cache',
           tech: this.tech,
           name: this.name,
           openedAt,
+          own: this._ownHooks,
         });
       }
     }

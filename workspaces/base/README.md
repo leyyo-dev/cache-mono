@@ -61,11 +61,12 @@ Every driver (the leyyo `dsr` rule) has a class `Cache{Driver}` on `CacheBase<N,
 `Cache{Driver}Config` and its FQN `CACHE_{DRIVER}_CONFIG`. `create(name?)` gives the setup; the
 name is `main` without one.
 
-| Method              | Takes                                                                               |
-| ------------------- | ----------------------------------------------------------------------------------- |
-| `.configure(value)` | required, once: the options, or the config (FQN, class or arrow), read at bootstrap |
-| `.native(options)`  | optional, once: the library's own options                                           |
-| `.attach()`         | adds the connection to the pool (`cache.get(name)`); it opens at bootstrap          |
+| Method               | Takes                                                                               |
+| -------------------- | ----------------------------------------------------------------------------------- |
+| `.configure(value)`  | required, once: the options, or the config (FQN, class or arrow), read at bootstrap |
+| `.native(options)`   | optional, once: the library's own options                                           |
+| `.hook(h, options?)` | optional, repeatable: a hook of this connection only (see "Hooks")                  |
+| `.attach()`          | adds the connection to the pool (`cache.get(name)`); it opens at bootstrap          |
 
 The config of a driver is an on-demand section: an application that gives options sets none of
 its keys. A connection named other than `main` reads `CACHE_{DRIVER}_{NAME}_*`.
@@ -110,6 +111,20 @@ goes out as an HMAC digest with the hook's `digestKey`, and is left out without 
 code gives are left out too. A transport sends them on `cache.opened` and `cache.closed`. Hooks
 never delay or fail the cache connection; nothing is built while none is attached. The contract is
 in `docs/hooks.md` of leyyo/common-mono.
+
+A hook is attached at three levels:
+
+| Level          | Call                                                            | Reaches                      |
+| -------------- | --------------------------------------------------------------- | ---------------------------- |
+| every source   | `sourceHooks.hook(h, { override? })` of `@leyyo/core`           | every connection, any area   |
+| the cache area | `cache.hook(h, { override? })`                                  | every connection of the area |
+| one connection | `CacheRedis.create('sessions').configure(...).hook(h).attach()` | that connection only         |
+
+A connection without hooks of its own sends to the defaults (every source, then the area). A
+connection with hooks of its own sends only to them; a default attached with `override: true` takes
+its events anyway, and its own hooks are skipped then. `.hook(...)` may be called several times on a
+setup, each call adding a hook. The precedence is in section 1.1 of `docs/hooks.md` of
+leyyo/common-mono.
 
 <!-- lists:start -->
 
