@@ -87,7 +87,11 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
       throw new DeveloperError(
         'leyyo.cache.not-open',
         'The Memcached client exists once the connection is opened',
-        { cache: this.name },
+        {
+          cache: this.name,
+          hint: 'The connection opens at bootstrap; before that it has no Memcached client.',
+          fix: 'Use the connection after the application has started (in a handler or an @OnReady method), not while modules load or in a constructor; check isConnected when unsure.',
+        },
       );
     }
     return this._client;
@@ -335,7 +339,12 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
       throw new DeveloperError(
         'leyyo.cache.memcached.invalid-key',
         'A Memcached key, with its prefix, is at most 250 bytes without whitespace or control characters',
-        { cache: this.name, bytes: Buffer.byteLength(key) },
+        {
+          cache: this.name,
+          bytes: Buffer.byteLength(key),
+          hint: 'Memcached takes keys of at most 250 bytes, the prefix and its colon included, without spaces or control characters.',
+          fix: 'Shorten the key or the prefix (CACHE_MEMCACHED_PREFIX), and leave whitespace out of it: build keys from ids, e.g. `order:${id}`, or hash a long part.',
+        },
       );
     }
     return key;

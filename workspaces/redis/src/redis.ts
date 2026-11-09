@@ -97,7 +97,11 @@ export class CacheRedis extends CacheBase<RedisClient, CacheRedisOptions> {
       throw new DeveloperError(
         'leyyo.cache.not-open',
         'The Redis client exists once the connection is opened',
-        { cache: this.name },
+        {
+          cache: this.name,
+          hint: 'The connection opens at bootstrap; before that it has no node-redis client.',
+          fix: 'Use the connection after the application has started (in a handler or an @OnReady method), not while modules load or in a constructor; check isConnected when unsure.',
+        },
       );
     }
     return this._client;

@@ -38,9 +38,9 @@ export interface CacheSetupLeyyo<D extends CacheBase> {
 
 /**
  * The setup of a cache connection: `.configure(...)` (required), `.native(...)` and `.hook(...)`
- * (optional), `.attach()`. Each method but `.hook(...)` is called at most once; a setup is
- * attached once, and one never attached stops the start. `L` is the type of the library's own
- * options.
+ * (optional), `.attach()` (optional). Each method but `.hook(...)` is called at most once; a setup
+ * is attached once, and one left without `.attach()` is attached at the start. `L` is the type of
+ * the library's own options.
  */
 export class CacheSetup<D extends CacheBase, O extends object, C extends object = O, L = never> {
   private readonly _name: string;
@@ -154,7 +154,12 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
       throw new DeveloperError(
         'leyyo.cache.missing-options',
         'A cache setup needs .configure(...) before .attach()',
-        { name: this._name, method: 'configure' },
+        {
+          name: this._name,
+          method: 'configure',
+          hint: 'A connection is built from its settings: the options themselves or the config section read at bootstrap.',
+          fix: `Configure the "${this._name}" setup: .configure({ url, ... }) with the options or .configure(CACHE_REDIS_CONFIG) (the FQN of the driver's config).\nOr start with the static form: CacheRedis.named('${this._name}').configure(...).`,
+        },
       );
     }
     this._isUsed = true;
@@ -176,7 +181,11 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
       throw new DeveloperError(
         'leyyo.cache.repeated-option',
         `.${method}() can be called once on a cache setup`,
-        { method },
+        {
+          method,
+          hint: `Each setup method sets one group of settings; a second .${method}(...) would silently replace the first.`,
+          fix: `Pass everything in one .${method}(...) call on the "${this._name}" setup; for a second connection create another setup: CacheRedis.named('other-name').configure(...).`,
+        },
       );
     }
   }
@@ -186,6 +195,11 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
       throw new DeveloperError(
         'leyyo.cache.attached',
         'This cache setup is already attached; create a new one',
+        {
+          name: this._name,
+          hint: 'A setup builds its connection once, at .attach() or at the start; changing it afterwards would not reach the connection.',
+          fix: `Call .configure(...), .native(...) and .hook(...) before .attach() on the "${this._name}" setup; for another connection create a new setup: CacheRedis.named('other-name').configure(...).`,
+        },
       );
     }
   }

@@ -106,7 +106,11 @@ export abstract class CacheBase<
       throw new DeveloperError(
         'leyyo.cache.invalid-name',
         'A cache connection name is kebab-case',
-        { name: given },
+        {
+          name: given,
+          hint: 'A cache connection name is a lookup key (cache.get(name)), a config prefix part and a metric label; kebab-case keeps it one form everywhere.',
+          fix: `Give the setup a kebab-case name: ${this.constructor.name}.named('sessions').configure(...), or ${this.constructor.name}.configure(...) for main.`,
+        },
       );
     }
     this.tech = tech;
@@ -171,7 +175,11 @@ export abstract class CacheBase<
       throw new DeveloperError(
         'leyyo.cache.invalid-prefix',
         'A cache prefix is not empty and has no trailing colon; without a service name, give one',
-        { prefix },
+        {
+          prefix,
+          hint: 'Every key is written as <prefix>:<key>, so connections of different services never share keys; an empty prefix or one ending with a colon breaks that form.',
+          fix: `Give a prefix without a trailing colon: .configure({ ..., prefix: 'orders' }), or the config key CACHE_${this.tech.toUpperCase()}_PREFIX.\nOr leave the prefix out where the service name is known (systemInfo.serviceName); it is used then.`,
+        },
       );
     }
     return prefix;
@@ -389,7 +397,11 @@ export abstract class CacheBase<
 
   private _key(key: string): string {
     if (key === '') {
-      throw new DeveloperError('leyyo.cache.invalid-key', 'A cache key is not empty');
+      throw new DeveloperError('leyyo.cache.invalid-key', 'A cache key is not empty', {
+        cache: this.name,
+        hint: 'Keys are written as <prefix>:<key>; an empty key would address the prefix itself.',
+        fix: 'Give a key that names the entry, e.g. `order:${id}`.',
+      });
     }
     return `${this.prefix}:${key}`;
   }
@@ -399,7 +411,11 @@ export abstract class CacheBase<
       throw new DeveloperError(
         'leyyo.cache.invalid-ttl',
         'A cache TTL is a positive integer of seconds',
-        { ttlSeconds },
+        {
+          ttlSeconds,
+          hint: 'Every cache entry expires; its TTL is a whole number of seconds greater than 0.',
+          fix: 'Give the TTL in whole seconds, e.g. 600 for 10 minutes; round a computed value with Math.ceil(ms / 1000).',
+        },
       );
     }
   }
@@ -409,7 +425,11 @@ export abstract class CacheBase<
       throw new DeveloperError(
         'leyyo.cache.invalid-revision',
         'A cache revision is a non-negative integer',
-        { revision },
+        {
+          revision,
+          hint: 'Revisions order the writes of one key (setIfNewer, retire); they are whole numbers from 0 up.',
+          fix: "Pass the record's revision from the store (a version counter, or a timestamp in ms), a non-negative safe integer.",
+        },
       );
     }
   }

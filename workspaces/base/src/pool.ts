@@ -37,6 +37,8 @@ export class CachePoolImpl implements CachePool {
     if (found === undefined) {
       throw new DeveloperError('leyyo.cache.not-found', 'No cache connection of this name', {
         name,
+        hint: 'cache.get(name) returns only a connection whose setup was created; none has this name.',
+        fix: `Set up the connection at startup, e.g. CacheRedis.named('${name}').configure(...) (CacheRedis.configure(...) for main), check the name, or use cache.find(name) when it is optional.`,
       });
     }
     return found;
@@ -80,7 +82,11 @@ export class CachePoolImpl implements CachePool {
       throw new DeveloperError(
         'leyyo.cache.duplicate-name',
         'A cache connection of this name is already attached',
-        { name: connection.name },
+        {
+          name: connection.name,
+          hint: 'Connections are found by their names; two with the same name could not be told apart.',
+          fix: `Set up "${connection.name}" once, or give the second setup another name: CacheRedis.named('other-name').configure(...).`,
+        },
       );
     }
     this._connections.set(connection.name, connection);

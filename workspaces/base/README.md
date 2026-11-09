@@ -154,7 +154,6 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.cache.invalid-revision` | A cache revision is a non-negative integer                                              |
 | `leyyo.cache.invalid-ttl`      | A cache TTL is a positive integer of seconds                                            |
 | `leyyo.cache.missing-options`  | A cache setup needs .configure(...) before .attach()                                    |
-| `leyyo.cache.not-attached`     | A cache setup was created but never attached                                            |
 | `leyyo.cache.not-found`        | No cache connection of this name                                                        |
 | `leyyo.cache.repeated-option`  | .${method}() can be called once on a cache setup                                        |
 

@@ -79,7 +79,11 @@ export class CacheIoredis extends CacheBase<Redis, CacheIoredisOptions> {
       throw new DeveloperError(
         'leyyo.cache.not-open',
         'The ioredis client exists once the connection is opened',
-        { cache: this.name },
+        {
+          cache: this.name,
+          hint: 'The connection opens at bootstrap; before that it has no ioredis client.',
+          fix: 'Use the connection after the application has started (in a handler or an @OnReady method), not while modules load or in a constructor; check isConnected when unsure.',
+        },
       );
     }
     return this._client;
@@ -224,7 +228,11 @@ export class CacheIoredis extends CacheBase<Redis, CacheIoredisOptions> {
       throw new DeveloperError(
         'leyyo.cache.ioredis.transaction-aborted',
         'A transaction without WATCH was aborted',
-        { cache: this.name },
+        {
+          cache: this.name,
+          hint: 'ioredis aborts only a transaction under WATCH; the cache never watches, so an application cannot cause this.',
+          fix: 'This is a bug of leyyo; report it with the stack.',
+        },
       );
     }
     return replies.map(([e, reply]) => {

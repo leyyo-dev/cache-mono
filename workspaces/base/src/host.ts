@@ -17,8 +17,7 @@ const checked = new Set<string>();
 @Injectable()
 export class CacheHost {
   /**
-   * Opens every attached connection.
-   * @throws {DeveloperError} `leyyo.cache.not-attached` when a setup was never attached.
+   * Attaches the setups left without `.attach()`, then opens every attached connection.
    */
   @OnBootstrap()
   async connect(): Promise<void> {
