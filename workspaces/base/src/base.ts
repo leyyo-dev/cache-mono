@@ -364,6 +364,33 @@ export abstract class CacheBase<
     );
   }
 
+  /**
+   * Adds keys of this cache to a reference set (`<name>:$:<id>`), as full keys with the prefix,
+   * so `purge` removes them in one command on Redis; sets its TTL.
+   */
+  async addRefs(refKey: string, keys: readonly string[], ttlSeconds: number): Promise<void> {
+    this._checkTtl(ttlSeconds);
+    if (keys.length === 0) {
+      return;
+    }
+    const full = this._key(refKey);
+    const members = keys.map((k) => this._key(k));
+    await this._run('addRefs', () => this.addMembers(full, members, ttlSeconds), 'set');
+  }
+
+  /**
+   * Removes the reference sets with every key they hold, and the keys; in one atomic command on
+   * Redis (a script), in two steps elsewhere. Revisions remembered by `retire` stay.
+   */
+  async purge(refKeys: readonly string[], keys: readonly string[]): Promise<void> {
+    if (refKeys.length === 0 && keys.length === 0) {
+      return;
+    }
+    const refs = refKeys.map((k) => this._key(k));
+    const full = keys.map((k) => this._key(k));
+    await this._run('purge', () => this.removeRefs(refs, full), 'delete');
+  }
+
   /** Sends a ping. */
   protected abstract sendPing(): Promise<void>;
   /** Reads a full key. */
@@ -394,6 +421,18 @@ export abstract class CacheBase<
   ): Promise<void>;
   /** Reads the set of a full key. */
   protected abstract readMembers(key: string): Promise<string[]>;
+
+  /**
+   * Removes full reference keys with the full keys they hold, and full keys; a driver with
+   * scripts does it in one command. Here: the sets are read, then everything is removed.
+   */
+  protected async removeRefs(refs: readonly string[], keys: readonly string[]): Promise<void> {
+    const members = (await Promise.all(refs.map((r) => this.readMembers(r)))).flat();
+    const all = [...new Set([...refs, ...members, ...keys])];
+    if (all.length > 0) {
+      await this.remove(all);
+    }
+  }
 
   private _key(key: string): string {
     if (key === '') {

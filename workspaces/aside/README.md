@@ -77,6 +77,8 @@ await products.forget(['42']);
 - Two kinds of keys serve the links: a link (`product:#code:ABC => 42`, one per secondary key)
   and the reference of the id (`product:$:42 => [its links]`). `forget` by id reads the
   reference and drops the links with the value, so a code that changed leads nowhere at once.
+  The reference holds full keys, so on Redis `forget` is one atomic command (`purge` of
+  `@leyyo/cache`).
 - A link has no entry of "not found": a record added a moment ago, by another pod too, is found
   by its code at once. A link whose value no longer has its key (its reference lost while the
   cache was down) is dropped at the next read and loaded again.

@@ -106,6 +106,28 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
       expect((await cache.members('s1')).sort()).toEqual(['a', 'b', 'c']);
       expect(await cache.members('s-missing')).toEqual([]);
     });
+
+    it(`[${String(file)}.3.2] purge removes reference sets with the keys they hold, and keys`, async () => {
+      await cache.setMany(
+        [
+          ['p:@:1', 'one'],
+          ['p:#code:A', '1'],
+          ['p:#mail:a', '1'],
+          ['p:@:2', 'two'],
+          ['p:#code:B', '2'],
+        ],
+        60,
+      );
+      await cache.addRefs('p:$:1', ['p:#code:A', 'p:#mail:a'], 60);
+      await cache.addRefs('p:$:2', ['p:#code:B'], 60);
+      expect(await cache.members('p:$:1')).toContain(`${prefix}:p:#code:A`);
+      await cache.purge(['p:$:1', 'p:$:missing'], ['p:@:1']);
+      expect(
+        await cache.getMany(['p:@:1', 'p:#code:A', 'p:#mail:a', 'p:@:2', 'p:#code:B']),
+      ).toEqual([undefined, undefined, undefined, 'two', '2']);
+      expect(await cache.members('p:$:1')).toEqual([]);
+      expect(await cache.members('p:$:2')).toEqual([`${prefix}:p:#code:B`]);
+    });
   });
 
   describe(`[${String(file)}.4] checks and failures`, () => {

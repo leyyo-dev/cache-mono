@@ -252,24 +252,13 @@ export class CacheAside<T> {
     if (ids.length === 0) {
       return;
     }
-    const connection = cache.get(this._options.cache);
-    const links =
-      this._options.links === undefined
-        ? []
-        : (
-            await Promise.all(ids.map((id) => this._membersOf(connection, this._refKey(id))))
-          ).flat();
-    await this._delete([
-      ...ids.map((id) => this._key(id)),
-      ...(this._options.links === undefined ? [] : ids.map((id) => this._refKey(id))),
-      ...links,
-    ]);
-  }
-
-  /** Adds a link to the reference of its id; an unavailable cache is skipped. */
-  private async _addRef(connection: CacheBase, id: string, linkKey: string): Promise<void> {
+    const refs = this._options.links === undefined ? [] : ids.map((id) => this._refKey(id));
     try {
-      await connection.addToSet(this._refKey(id), [linkKey], this._ttl);
+      // One atomic command on Redis: the references with their links, and the values.
+      await cache.get(this._options.cache).purge(
+        refs,
+        ids.map((id) => this._key(id)),
+      );
     } catch (e) {
       if (!(e instanceof CacheUnavailableError)) {
         throw e;
@@ -277,15 +266,14 @@ export class CacheAside<T> {
     }
   }
 
-  /** The members of a reference; none when the cache is unavailable. */
-  private async _membersOf(connection: CacheBase, key: string): Promise<string[]> {
+  /** Adds a link to the reference of its id; an unavailable cache is skipped. */
+  private async _addRef(connection: CacheBase, id: string, linkKey: string): Promise<void> {
     try {
-      return await connection.members(key);
+      await connection.addRefs(this._refKey(id), [linkKey], this._ttl);
     } catch (e) {
-      if (e instanceof CacheUnavailableError) {
-        return [];
+      if (!(e instanceof CacheUnavailableError)) {
+        throw e;
       }
-      throw e;
     }
   }
 

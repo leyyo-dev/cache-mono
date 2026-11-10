@@ -32,6 +32,22 @@ redis.call('DEL', KEYS[1])
 redis.call('SET', KEYS[2], revision, 'EX', ARGV[2])
 return 1`;
 
+// Removes reference sets with the keys they hold, and keys, in one atomic command: KEYS are the
+// sets first (ARGV[1] of them), then the keys. The members are full keys (`addRefs`).
+const PURGE = `
+local refs = tonumber(ARGV[1])
+for i = 1, refs do
+  local members = redis.call('SMEMBERS', KEYS[i])
+  for _, member in ipairs(members) do
+    redis.call('DEL', member)
+  end
+  redis.call('DEL', KEYS[i])
+end
+for i = refs + 1, #KEYS do
+  redis.call('DEL', KEYS[i])
+end
+return 1`;
+
 // Options Leyyo owns: the prefix comes from `.cache(...)`, the connection opens with the lifecycle
 // and commands fail at once while it is down.
 const OWNED = ['lazyConnect', 'enableOfflineQueue', 'keyPrefix'] as const;
@@ -231,6 +247,13 @@ export class CacheIoredis extends CacheBase<Redis, CacheIoredisOptions> {
         .expire(key, ttlSeconds)
         .exec(),
     );
+  }
+
+  protected override async removeRefs(
+    refs: readonly string[],
+    keys: readonly string[],
+  ): Promise<void> {
+    await this.native.eval(PURGE, refs.length + keys.length, ...refs, ...keys, String(refs.length));
   }
 
   protected async readMembers(key: string): Promise<string[]> {
