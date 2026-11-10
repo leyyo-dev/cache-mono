@@ -69,6 +69,8 @@ const revisionKey = (key: string): string => `${key}#rev`;
 export class CacheRedis extends CacheBase<RedisClient, CacheRedisOptions> {
   private readonly _library: RedisClientOptions;
   private _client: RedisClient | undefined;
+  // Lost after it was ready: told once, and once again when it is back.
+  private _isLost = false;
 
   /** The setup of a Redis cache. */
   static create(name?: string): CacheRedisSetup {
@@ -127,8 +129,24 @@ export class CacheRedis extends CacheBase<RedisClient, CacheRedisOptions> {
       log.warn('url of .native(...) is overridden by the options', { cache: this.name });
     }
     const client = createClient({ ...this._library, url, disableOfflineQueue: true });
+    let wasReady = false;
+    // Every failed try of the reconnect is an `error` event; only the loss and the return are
+    // told. A first connect that fails throws to the caller instead.
     client.on('error', (e: unknown) => {
-      log.warn('redis connection failed', e instanceof Error ? e : undefined, { cache: this.name });
+      if (!wasReady || client.isReady || this._isLost || this._client !== client) {
+        return;
+      }
+      this._isLost = true;
+      log.warn('cache connection lost, reconnecting', e instanceof Error ? e : undefined, {
+        cache: this.name,
+      });
+    });
+    client.on('ready', () => {
+      wasReady = true;
+      if (this._isLost) {
+        this._isLost = false;
+        log.info('cache connection is back', { cache: this.name });
+      }
     });
     this._client = client;
     await client.connect();

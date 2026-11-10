@@ -56,6 +56,9 @@ CacheRedis.named('sessions').configure({ url: sessionsUrl, prefix: 'auth' }); //
   Leyyo sets `disableOfflineQueue`.
 - Commands fail at once while the connection is down; the driver turns them into
   `CacheUnavailableError`.
+- A lost connection is logged once (`cache connection lost, reconnecting`) and once when it is
+  back (`cache connection is back`), never per failed try or per command. Calls made on the
+  client of `.native` are the application's own: it handles and logs their failures.
 - Redis Cluster is not supported yet.
 
 <!-- lists:start -->

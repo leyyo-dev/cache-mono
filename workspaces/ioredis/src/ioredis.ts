@@ -51,6 +51,8 @@ const revisionKey = (key: string): string => `${key}#rev`;
 export class CacheIoredis extends CacheBase<Redis, CacheIoredisOptions> {
   private readonly _library: RedisOptions;
   private _client: Redis | undefined;
+  // Lost after it was ready: told once, and once again when it is back.
+  private _isLost = false;
 
   /** The setup of an ioredis cache. */
   static create(name?: string): CacheIoredisSetup {
@@ -118,10 +120,23 @@ export class CacheIoredis extends CacheBase<Redis, CacheIoredisOptions> {
       enableOfflineQueue: false,
       keyPrefix: '',
     });
+    let wasReady = false;
+    // Every failed try of the reconnect is an `error` event; only the loss and the return are
+    // told. A first connect that fails throws to the caller instead.
     client.on('error', (e: unknown) => {
-      log.warn('ioredis connection failed', e instanceof Error ? e : undefined, {
-        cache: this.name,
-      });
+      if (wasReady && client.status !== 'ready' && !this._isLost && this._client === client) {
+        this._isLost = true;
+        log.warn('cache connection lost, reconnecting', e instanceof Error ? e : undefined, {
+          cache: this.name,
+        });
+      }
+    });
+    client.on('ready', () => {
+      wasReady = true;
+      if (this._isLost) {
+        this._isLost = false;
+        log.info('cache connection is back', { cache: this.name });
+      }
     });
     this._client = client;
     try {
