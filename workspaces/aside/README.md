@@ -48,7 +48,7 @@ forget by id only:
 import { CacheAside } from '@leyyo/cache-aside';
 
 const products = new CacheAside<Product>({
-  name: 'product', // a value is kept under <prefix>:product:id:<id>
+  name: 'product', // a value is kept under <prefix>:product:@:<id>
   load: (id) => productStore.find(id),
   loadMany: (ids) => productStore.findMany(ids), // optional
   idOf: (p) => p.id,
@@ -74,8 +74,8 @@ await products.forget(['42']);
   its error. `readMany` asks the cache once and calls `loadMany` once for the rest.
 - `forget` is the invalidation of every write (update, delete, insert, upsert): a value and its
   entry of "not found" share the key. It is by id only.
-- Two kinds of keys serve the links: a link (`product:by-code:ABC => 42`, one per secondary key)
-  and the reference of the id (`product:refs:42 => [its links]`). `forget` by id reads the
+- Two kinds of keys serve the links: a link (`product:#code:ABC => 42`, one per secondary key)
+  and the reference of the id (`product:$:42 => [its links]`). `forget` by id reads the
   reference and drops the links with the value, so a code that changed leads nowhere at once.
 - A link has no entry of "not found": a record added a moment ago, by another pod too, is found
   by its code at once. A link whose value no longer has its key (its reference lost while the

@@ -4,7 +4,7 @@ import { cache, CacheUnavailableError, type CacheBase } from '@leyyo/cache';
 /** What a cache-aside is made of: where it keeps its values, how it loads them, how long. */
 export interface CacheAsideOptions<T> {
   /**
-   * The first part of its keys, kebab-case (`fx-rate`); a value is kept under `<name>:id:<id>`,
+   * The first part of its keys, kebab-case (`fx-rate`); a value is kept under `<name>:@:<id>`,
    * under the prefix of the connection.
    */
   readonly name: string;
@@ -106,7 +106,7 @@ export class CacheAside<T> {
         throw new DeveloperError('leyyo.cache.aside.invalid-name', 'A link name is kebab-case', {
           name: options.name,
           link,
-          hint: 'A link name is a segment of the keys of its links (<name>:by-<link>:<key>).',
+          hint: 'A link name is a segment of the keys of its links (<name>:#<link>:<key>).',
           fix: 'Give the link a kebab-case name: links: { code: { load: (code) => store.findByCode(code), keyOf: (v) => v.code } }.',
         });
       }
@@ -192,7 +192,7 @@ export class CacheAside<T> {
 
   /**
    * The value a secondary key leads to: through the cache's link to its id, or from the link's
-   * loader, which keeps the link, the value and the reference of the id (`id => [links]`), so
+   * loader, which keeps the link, the value and the reference of the id (`<name>:$:<id>`, its links), so
    * `forget` by id drops the links too. A link has no entry of "not found": a record added a
    * moment ago is found at once. A link whose value no longer has the key (a reference lost to
    * an unavailable cache) is dropped and loaded again.
@@ -302,19 +302,25 @@ export class CacheAside<T> {
     }
   }
 
-  /** The key of a value: `<name>:id:<id>`. */
+  /**
+   * The key of a value: `<name>:@:<id>`. `@` marks a value, `#` a link and `$` a reference; the
+   * id and the key of a link are encoded, so the marks and `:` never come from them.
+   */
   private _key(id: string): string {
-    return `${this.name}:id:${id}`;
+    return `${this.name}:@:${encodeURIComponent(id)}`;
   }
 
-  /** The key of a link: `<name>:by-<link>:<key>`, holding the id. */
+  /**
+   * The key of a link: `<name>:#<link>:<key>`, holding the id. `#` never comes from a link name
+   * (kebab-case) or a key (encoded), so a link never meets a value or a reference.
+   */
   private _linkKey(link: string, key: string): string {
-    return `${this.name}:by-${link}:${encodeURIComponent(key)}`;
+    return `${this.name}:#${link}:${encodeURIComponent(key)}`;
   }
 
-  /** The key of the reference of an id: `<name>:refs:<id>`, the set of its links. */
+  /** The key of the reference of an id: `<name>:$:<id>`, the set of its links. */
   private _refKey(id: string): string {
-    return `${this.name}:refs:${id}`;
+    return `${this.name}:$:${encodeURIComponent(id)}`;
   }
 
   private _linkOf(link: string): CacheAsideLink<T> {
