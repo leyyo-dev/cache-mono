@@ -97,6 +97,19 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
       await cache.delete(['r4']);
       expect(await cache.setIfNewer('r4', 'v', 1, 60)).toBe(true);
     });
+
+    it(`[${String(file)}.2.5] a revision in milliseconds keeps its digits; a plain read never shows it`, async () => {
+      const at = 1_731_234_567_890;
+      expect(await cache.setIfNewer('ms', 'one', at, 60)).toBe(true);
+      expect(await cache.get('ms')).toBe('one');
+      expect(await cache.getMany(['ms'])).toEqual(['one']);
+      expect(await cache.setIfNewer('ms', 'old', at - 1, 60)).toBe(false);
+      await cache.retire('ms', at - 5, 60);
+      expect(await cache.get('ms')).toBeUndefined();
+      expect(await cache.setIfNewer('ms', 'older', at - 1, 60)).toBe(false);
+      expect(await cache.setIfNewer('ms', 'newer', at + 1, 60)).toBe(true);
+      expect(await cache.get('ms')).toBe('newer');
+    });
   });
 
   describe(`[${String(file)}.3] sets`, () => {

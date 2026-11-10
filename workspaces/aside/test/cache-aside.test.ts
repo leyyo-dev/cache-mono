@@ -196,11 +196,11 @@ describe('[2.3] links', () => {
       links: { code: { load: s.byCode, keyOf: (p) => p.code } },
     });
     await products.readBy('code', 'ABC');
-    expect(await memory.get('product:#code:ABC')).toBe('t:product:@:1');
-    expect(await memory.members('product:$:1')).toEqual(['t:product:#code:ABC']);
+    expect(await memory.get('product:#code:ABC')).toBe('t:product:@:{1}');
+    expect(await memory.members('product:$:{1}')).toEqual(['t:product:#code:ABC']);
     await products.forget(['1']);
     expect(await memory.get('product:#code:ABC')).toBeUndefined();
-    expect(await memory.get('product:@:1')).toBeUndefined();
-    expect(await memory.members('product:$:1')).toEqual([]);
+    expect(await memory.get('product:@:{1}')).toBeUndefined();
+    expect(await memory.members('product:$:{1}')).toEqual([]);
   });
 });

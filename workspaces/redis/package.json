@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cache-redis",
-  "version": "4.1.33",
+  "version": "4.1.34",
   "description": "The Redis driver of the Leyyo cache: a named Redis connection through node-redis",
   "keywords": [
     "leyyo",

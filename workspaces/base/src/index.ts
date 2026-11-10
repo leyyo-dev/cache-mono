@@ -7,6 +7,8 @@ export {
   type CacheOptions,
   type CacheSettings,
 } from './base.ts';
+export { CacheTopologyItems, type CacheTopology } from './cache-topology.ts';
+export { cacheRedisKit, type CacheRedisKit } from './redis-scripts.ts';
 export { CacheUnavailableError } from './errors/cache-unavailable.error.ts';
 export type { SecretDigest, SourceClosed, SourceOpened } from '@leyyo/core';
 export type { CacheHook } from './hooks.ts';

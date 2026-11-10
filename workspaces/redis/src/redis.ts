@@ -1,7 +1,14 @@
 import { DeveloperError, logger } from '@leyyo/core';
-import { CacheBase, CacheSetup, type CacheSettings } from '@leyyo/cache';
+import {
+  CacheBase,
+  CacheSetup,
+  cacheRedisKit,
+  type CacheSettings,
+  type CacheTopology,
+} from '@leyyo/cache';
 import {
   createClient,
+  createCluster,
   type RedisClientOptions,
   type RedisClusterType,
   type RedisFunctions,
@@ -35,117 +42,91 @@ export class CacheRedisSetup extends CacheSetup<
   CacheRedisOptions,
   CacheRedisOptions,
   RedisClientOptions
-> {}
+> {
+  private _topology: CacheTopology = 'standalone';
 
-// Writes the value unless the remembered revision is higher; both keys get the TTL.
-const SET_IF_NEWER = `
-local current = redis.call('GET', KEYS[2])
-if current and tonumber(current) > tonumber(ARGV[2]) then return 0 end
-redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[3])
-redis.call('SET', KEYS[2], ARGV[2], 'EX', ARGV[3])
-return 1`;
+  /**
+   * The servers are a Redis Cluster: the cluster client of node-redis, the URL as its first node.
+   * @throws {DeveloperError} `leyyo.cache.topology-repeated` when the topology is set already.
+   */
+  cluster(): this {
+    return this._set('cluster');
+  }
 
-// Removes the value and remembers the higher of the current and the given revision.
-const RETIRE = `
-local current = tonumber(redis.call('GET', KEYS[2]) or '-1')
-local revision = tonumber(ARGV[1])
-if current > revision then revision = current end
-redis.call('DEL', KEYS[1])
-redis.call('SET', KEYS[2], revision, 'EX', ARGV[2])
-return 1`;
+  /**
+   * The servers stand behind a proxy that shares the keys among them (Twemproxy): never `MULTI`,
+   * and a command of several keys takes steps.
+   * @throws {DeveloperError} `leyyo.cache.topology-repeated` when the topology is set already.
+   */
+  proxy(): this {
+    return this._set('proxy');
+  }
 
-// Removes reference sets with the keys they hold, and keys, in one atomic command: KEYS are the
-// sets first (ARGV[1] of them), then the keys. The members are full keys (`addRefs`).
-const PURGE = `
-local refs = tonumber(ARGV[1])
-for i = 1, refs do
-  local members = redis.call('SMEMBERS', KEYS[i])
-  for _, member in ipairs(members) do
-    redis.call('DEL', member)
-  end
-  redis.call('DEL', KEYS[i])
-end
-for i = refs + 1, #KEYS do
-  redis.call('DEL', KEYS[i])
-end
-return 1`;
+  /**
+   * The topology set in the setup.
+   * @internal
+   */
+  get topology(): CacheTopology {
+    return this._topology;
+  }
 
-// Writes links to a target in one atomic command: KEYS[1] the target, KEYS[2] its reference,
-// KEYS[3..] the links; ARGV[1] the TTL, ARGV[2] the value of the target when ARGV[3] is '1'.
-const SET_LINKED = `
-local ttl = ARGV[1]
-if ARGV[3] == '1' then
-  redis.call('SET', KEYS[1], ARGV[2], 'EX', ttl)
-end
-for i = 3, #KEYS do
-  redis.call('SET', KEYS[i], KEYS[1], 'EX', ttl)
-  redis.call('SADD', KEYS[2], KEYS[i])
-end
-if #KEYS > 2 then
-  redis.call('EXPIRE', KEYS[2], ttl)
-end
-return 1`;
-
-// Follows a link in one atomic command: KEYS[1] holds a full key; answers its value, or nil
-// without the link or its target, removing a link whose target is gone, from the reference of
-// the target too (<head>:@:<id> -> <head>:$:<id>).
-const FOLLOW = `
-local target = redis.call('GET', KEYS[1])
-if not target then
-  return false
-end
-local value = redis.call('GET', target)
-if not value then
-  redis.call('DEL', KEYS[1])
-  local head, id = string.match(target, '^(.*):@:([^:]*)$')
-  if head then
-    redis.call('SREM', head .. ':$:' .. id, KEYS[1])
-  end
-end
-return value`;
+  private _set(topology: CacheTopology): this {
+    if (this._topology !== 'standalone') {
+      throw new DeveloperError('leyyo.cache.topology-repeated', 'The topology is set once', {
+        topology: this._topology,
+        given: topology,
+        hint: 'A connection has one topology; .cluster() and .proxy() exclude each other.',
+        fix: 'Keep one of them: CacheRedis.create().configure(...).cluster(), or .proxy().',
+      });
+    }
+    this._topology = topology;
+    return this;
+  }
+}
 
 const log = logger.named('leyyo.cache.redis');
-
-/** The key that remembers the revision of a value key. */
-const revisionKey = (key: string): string => `${key}#rev`;
 
 /**
  * A cache connection to Redis through node-redis:
  * `CacheRedis.create().configure(CACHE_REDIS_CONFIG).attach()` reads `CACHE_REDIS_*`,
  * `.configure({ url, prefix })` takes the options. Commands fail at once while the connection is
- * down (no offline queue). The value and the revision of `setIfNewer` live in two keys, so Redis
- * Cluster is not supported yet.
+ * down (no offline queue). One server or Sentinel by default; a Redis Cluster with `.cluster()`, a
+ * proxy such as Twemproxy with `.proxy()` (`topology`).
  */
-export class CacheRedis extends CacheBase<RedisClient, CacheRedisOptions> {
+export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, CacheRedisOptions> {
   private readonly _library: RedisClientOptions;
   private _client: RedisClient | undefined;
+  private _cluster: RedisClusterClient | undefined;
   // Lost after it was ready: told once, and once again when it is back.
   private _isLost = false;
 
   /** The setup of a Redis cache. */
   static create(name?: string): CacheRedisSetup {
-    return new CacheRedisSetup(
+    const setup: CacheRedisSetup = new CacheRedisSetup(
       name,
-      (settings, n, library) => new CacheRedis(n, settings, library),
+      (settings, n, library) => new CacheRedis(n, settings, library, setup.topology),
       CacheRedisConfig,
     );
+    return setup;
   }
 
   protected constructor(
     name: string,
     settings: CacheSettings<CacheRedisOptions, CacheRedisOptions>,
     library: RedisClientOptions | undefined,
+    topology: CacheTopology = 'standalone',
   ) {
-    super('redis', name, settings, library);
+    super('redis', name, settings, library, topology);
     this._library = library ?? {};
   }
 
   /**
-   * The node-redis client.
+   * The node-redis client: the cluster client with `.cluster()`.
    * @throws {DeveloperError} `leyyo.cache.not-open` before `connect`.
    */
-  get native(): RedisClient {
-    if (this._client === undefined) {
+  get native(): RedisClient | RedisClusterClient {
+    const client = this._cluster ?? this._client;
+    if (client === undefined) {
       throw new DeveloperError(
         'leyyo.cache.not-open',
         'The Redis client exists once the connection is opened',
@@ -156,14 +137,12 @@ export class CacheRedis extends CacheBase<RedisClient, CacheRedisOptions> {
         },
       );
     }
-    return this._client;
+    return client;
   }
 
-  /**
-   *
-   */
+  /** Whether the client is ready for commands. */
   get isConnected(): boolean {
-    return this._client?.isReady ?? false;
+    return (this._cluster ?? this._client)?.isReady ?? false;
   }
 
   /**
@@ -171,19 +150,215 @@ export class CacheRedis extends CacheBase<RedisClient, CacheRedisOptions> {
    * @throws {ConfigLoadError} when the config of the connection is missing or wrong.
    */
   protected async open(): Promise<void> {
-    if (this._client?.isOpen === true) {
+    if ((this._cluster ?? this._client)?.isOpen === true) {
       return;
     }
     const { url } = this.resolved();
     if (this._library.url !== undefined) {
       log.warn('url of .native(...) is overridden by the options', { cache: this.name });
     }
-    const client = createClient({ ...this._library, url, disableOfflineQueue: true });
+    if (this.topology === 'cluster') {
+      // The URL of the options is the first node; every node takes the rest.
+      const defaults: RedisClientOptions = { ...this._library };
+      delete defaults.url;
+      const cluster = createCluster({
+        rootNodes: [{ url }],
+        defaults: { ...defaults, disableOfflineQueue: true },
+      }) as unknown as RedisClusterClient;
+      this._watch(
+        cluster,
+        () => cluster.isReady,
+        () => this._cluster === cluster,
+      );
+      this._cluster = cluster;
+      await cluster.connect();
+      return;
+    }
+    const client = createClient({
+      ...this._library,
+      url,
+      disableOfflineQueue: true,
+      // A proxy knows neither HELLO (RESP3) nor CLIENT SETINFO, which node-redis sends when it
+      // connects.
+      ...(this.topology === 'proxy' ? { RESP: 2 as const, disableClientInfo: true } : {}),
+    });
+    this._watch(
+      client,
+      () => client.isReady,
+      () => this._client === client,
+    );
+    this._client = client;
+    await client.connect();
+  }
+
+  /** Closes the connection. */
+  protected async shut(): Promise<void> {
+    const client = this._client;
+    const cluster = this._cluster;
+    this._client = undefined;
+    this._cluster = undefined;
+    if (client?.isOpen === true) {
+      await client.close();
+    }
+    if (cluster?.isOpen === true) {
+      await cluster.close();
+    }
+  }
+
+  protected async sendPing(): Promise<void> {
+    if (this._cluster !== undefined) {
+      await this._cluster.sendCommand(undefined, true, ['PING']);
+      return;
+    }
+    await this._one().ping();
+  }
+
+  protected async readOne(key: string): Promise<string | undefined> {
+    return cacheRedisKit.read(await this.native.get(key));
+  }
+
+  protected async readMany(keys: readonly string[]): Promise<(string | undefined)[]> {
+    // A cluster refuses MGET over several slots; a proxy splits it itself.
+    const values =
+      this._cluster === undefined
+        ? await this._one().mGet([...keys])
+        : await Promise.all(keys.map((k) => this.native.get(k)));
+    return values.map((v) => cacheRedisKit.read(v));
+  }
+
+  protected async writeMany(
+    entries: readonly (readonly [string, string])[],
+    ttlSeconds: number,
+  ): Promise<void> {
+    const expiration = { expiration: { type: 'EX', value: ttlSeconds } } as const;
+    if (this._cluster !== undefined) {
+      const cluster = this._cluster;
+      await Promise.all(entries.map(([key, value]) => cluster.set(key, value, expiration)));
+      return;
+    }
+    const multi = this._one().multi();
+    for (const [key, value] of entries) {
+      multi.set(key, value, expiration);
+    }
+    // A proxy has no MULTI: the same commands go as a pipeline.
+    await multi.exec(this.topology === 'proxy');
+  }
+
+  protected async writeIfNewer(
+    key: string,
+    value: string,
+    revision: number,
+    ttlSeconds: number,
+  ): Promise<boolean> {
+    // One key: the value carries its revision, so a cluster and a proxy run it as well.
+    const written = await this.native.eval(cacheRedisKit.setIfNewer, {
+      keys: [key],
+      arguments: [value, String(revision), String(ttlSeconds)],
+    });
+    return written === 1;
+  }
+
+  protected async writeRetired(key: string, revision: number, ttlSeconds: number): Promise<void> {
+    await this.native.eval(cacheRedisKit.retire, {
+      keys: [key],
+      arguments: [String(revision), String(ttlSeconds)],
+    });
+  }
+
+  protected async remove(keys: readonly string[]): Promise<number> {
+    if (this._cluster !== undefined) {
+      const cluster = this._cluster;
+      const counts = await Promise.all(keys.map((k) => cluster.del(k)));
+      return counts.reduce((sum, n) => sum + n, 0);
+    }
+    return this._one().del([...keys]);
+  }
+
+  protected async addMembers(
+    key: string,
+    members: readonly string[],
+    ttlSeconds: number,
+  ): Promise<void> {
+    if (this._cluster !== undefined) {
+      await this._cluster.sAdd(key, [...members]);
+      await this._cluster.expire(key, ttlSeconds);
+      return;
+    }
+    await this._one()
+      .multi()
+      .sAdd(key, [...members])
+      .expire(key, ttlSeconds)
+      .exec(this.topology === 'proxy');
+  }
+
+  protected override async readLinked(link: string): Promise<string | undefined> {
+    if (this.topology !== 'standalone') {
+      return super.readLinked(link);
+    }
+    const value = (await this._one().eval(cacheRedisKit.follow, { keys: [link] })) as string | null;
+    return cacheRedisKit.read(value);
+  }
+
+  protected override async writeLinked(
+    target: string,
+    links: readonly string[],
+    ref: string,
+    value: string | undefined,
+    ttlSeconds: number,
+  ): Promise<void> {
+    if (this.topology !== 'standalone') {
+      await super.writeLinked(target, links, ref, value, ttlSeconds);
+      return;
+    }
+    await this._one().eval(cacheRedisKit.setLinked, {
+      keys: [target, ref, ...links],
+      arguments: [String(ttlSeconds), value ?? '', value === undefined ? '0' : '1'],
+    });
+  }
+
+  protected override async removeMembers(key: string, members: readonly string[]): Promise<void> {
+    await this.native.sRem(key, [...members]);
+  }
+
+  protected override async removeRefs(
+    refs: readonly string[],
+    keys: readonly string[],
+  ): Promise<void> {
+    if (this.topology !== 'standalone') {
+      await super.removeRefs(refs, keys);
+      return;
+    }
+    await this._one().eval(cacheRedisKit.purge, {
+      keys: [...refs, ...keys],
+      arguments: [String(refs.length)],
+    });
+  }
+
+  protected async readMembers(key: string): Promise<string[]> {
+    return this.native.sMembers(key);
+  }
+
+  /** The client of one server (or of a proxy); only outside a cluster. */
+  private _one(): RedisClient {
+    const client = this._client;
+    if (client === undefined) {
+      return this.native as RedisClient;
+    }
+    return client;
+  }
+
+  /**
+   * Tells the loss of a client and its return, once each; every failed try of the reconnect is an
+   * `error` event. A first connect that fails throws to the caller instead.
+   */
+  private _watch(
+    client: { on(event: string, listener: (...args: unknown[]) => void): unknown },
+    isReady: () => boolean,
+    isCurrent: () => boolean,
+  ): void {
     let wasReady = false;
-    // Every failed try of the reconnect is an `error` event; only the loss and the return are
-    // told. A first connect that fails throws to the caller instead.
     client.on('error', (e: unknown) => {
-      if (!wasReady || client.isReady || this._isLost || this._client !== client) {
+      if (!wasReady || isReady() || this._isLost || !isCurrent()) {
         return;
       }
       this._isLost = true;
@@ -198,139 +373,5 @@ export class CacheRedis extends CacheBase<RedisClient, CacheRedisOptions> {
         log.info('cache connection is back', { cache: this.name });
       }
     });
-    this._client = client;
-    await client.connect();
-  }
-
-  /** Closes the connection. */
-  protected async shut(): Promise<void> {
-    const client = this._client;
-    this._client = undefined;
-    if (client?.isOpen === true) {
-      await client.close();
-    }
-  }
-
-  protected async sendPing(): Promise<void> {
-    await this.native.ping();
-  }
-
-  protected async readOne(key: string): Promise<string | undefined> {
-    return (await this.native.get(key)) ?? undefined;
-  }
-
-  protected async readMany(keys: readonly string[]): Promise<(string | undefined)[]> {
-    const values = await this.native.mGet([...keys]);
-    return values.map((v) => v ?? undefined);
-  }
-
-  protected async writeMany(
-    entries: readonly (readonly [string, string])[],
-    ttlSeconds: number,
-  ): Promise<void> {
-    const multi = this.native.multi();
-    for (const [key, value] of entries) {
-      multi.set(key, value, { expiration: { type: 'EX', value: ttlSeconds } });
-    }
-    await multi.exec();
-  }
-
-  protected async writeIfNewer(
-    key: string,
-    value: string,
-    revision: number,
-    ttlSeconds: number,
-  ): Promise<boolean> {
-    const written = await this.native.sendCommand<number>([
-      'EVAL',
-      SET_IF_NEWER,
-      '2',
-      key,
-      revisionKey(key),
-      value,
-      String(revision),
-      String(ttlSeconds),
-    ]);
-    return written === 1;
-  }
-
-  protected async writeRetired(key: string, revision: number, ttlSeconds: number): Promise<void> {
-    await this.native.sendCommand([
-      'EVAL',
-      RETIRE,
-      '2',
-      key,
-      revisionKey(key),
-      String(revision),
-      String(ttlSeconds),
-    ]);
-  }
-
-  protected async remove(keys: readonly string[]): Promise<number> {
-    const [count] = await this.native
-      .multi()
-      .del([...keys])
-      .del(keys.map(revisionKey))
-      .exec();
-    return Number(count);
-  }
-
-  protected async addMembers(
-    key: string,
-    members: readonly string[],
-    ttlSeconds: number,
-  ): Promise<void> {
-    await this.native
-      .multi()
-      .sAdd(key, [...members])
-      .expire(key, ttlSeconds)
-      .exec();
-  }
-
-  protected override async readLinked(link: string): Promise<string | undefined> {
-    const value = await this.native.sendCommand<string | null>(['EVAL', FOLLOW, '1', link]);
-    return value ?? undefined;
-  }
-
-  protected override async writeLinked(
-    target: string,
-    links: readonly string[],
-    ref: string,
-    value: string | undefined,
-    ttlSeconds: number,
-  ): Promise<void> {
-    await this.native.sendCommand([
-      'EVAL',
-      SET_LINKED,
-      String(links.length + 2),
-      target,
-      ref,
-      ...links,
-      String(ttlSeconds),
-      value ?? '',
-      value === undefined ? '0' : '1',
-    ]);
-  }
-
-  protected override async removeMembers(key: string, members: readonly string[]): Promise<void> {
-    await this.native.sRem(key, [...members]);
-  }
-
-  protected override async removeRefs(
-    refs: readonly string[],
-    keys: readonly string[],
-  ): Promise<void> {
-    await this.native.sendCommand([
-      'EVAL',
-      PURGE,
-      String(refs.length + keys.length),
-      ...refs,
-      ...keys,
-      String(refs.length),
-    ]);
-  }
-
-  protected async readMembers(key: string): Promise<string[]> {
-    return this.native.sMembers(key);
   }
 }

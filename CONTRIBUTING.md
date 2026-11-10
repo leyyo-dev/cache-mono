@@ -50,6 +50,10 @@ standard TC39 decorators, `@leyyo/core` imported first.
 - Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids.
 - Every driver runs the shared suite of `@leyyo/cache/testing` (`cacheSuite`) against a real
   server when its server is set (`CACHE_REDIS_URL`, `CACHE_IOREDIS_URL`, `CACHE_MEMCACHED_SERVER`), and is skipped otherwise.
+- The Redis drivers run it again through a proxy (`CACHE_REDIS_PROXY_URL`,
+  `CACHE_IOREDIS_PROXY_URL`: `my-twemproxy`) and a Redis Cluster (`CACHE_REDIS_CLUSTER_URL`,
+  `CACHE_IOREDIS_CLUSTER_URL`: `my-redis-cluster`), each with its topology (`.proxy()`,
+  `.cluster()`).
 
 ## Before committing
 

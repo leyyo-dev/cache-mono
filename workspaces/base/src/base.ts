@@ -7,6 +7,7 @@ import {
   type SourceSettings,
   type HookSet,
 } from '@leyyo/core';
+import type { CacheTopology } from './cache-topology.ts';
 import { CacheUnavailableError } from './errors/cache-unavailable.error.ts';
 import { cacheHooks, type CacheHook } from './hooks.ts';
 import { cacheMetrics, type CacheOp, type CacheResult } from './metrics.ts';
@@ -90,6 +91,11 @@ export abstract class CacheBase<
   /** The name of the connection, unique among the cache connections of the process. */
   readonly name: string;
   /** The driver, e.g. `redis`. */
+  /**
+   * How its servers stand (`.cluster()`, `.proxy()` of a Redis setup): outside `standalone` the
+   * commands that touch several keys take steps, since those keys may live on other servers.
+   */
+  readonly topology: CacheTopology;
   readonly tech: string;
   private readonly _settings: CacheSettings<O, C>;
   private readonly _libraryGiven: unknown;
@@ -109,6 +115,7 @@ export abstract class CacheBase<
     name: string | undefined,
     settings: CacheSettings<O, C>,
     library?: unknown,
+    topology: CacheTopology = 'standalone',
   ) {
     const given = name ?? CACHE_DEFAULT_NAME;
     if (!NAME.test(given)) {
@@ -124,6 +131,7 @@ export abstract class CacheBase<
     }
     this.tech = tech;
     this.name = given;
+    this.topology = topology;
     this._settings = settings;
     this._libraryGiven = library;
     if ('options' in settings) {
@@ -308,6 +316,9 @@ export abstract class CacheBase<
     if (entries.length === 0) {
       return;
     }
+    entries.forEach(([, v]) => {
+      this._checkValue(v);
+    });
     const full = entries.map(([k, v]): [string, string] => [this._key(k), v]);
     await this._run('setMany', () => this.writeMany(full, ttlSeconds), 'set');
   }
@@ -324,6 +335,7 @@ export abstract class CacheBase<
   ): Promise<boolean> {
     this._checkTtl(ttlSeconds);
     this._checkRevision(revision);
+    this._checkValue(value);
     const full = this._key(key);
     return this._run(
       'setIfNewer',
@@ -430,6 +442,9 @@ export abstract class CacheBase<
     this._checkTtl(ttlSeconds);
     if (link.links.length === 0 && link.value === undefined) {
       return;
+    }
+    if (link.value !== undefined) {
+      this._checkValue(link.value);
     }
     const target = this._key(link.target);
     const links = link.links.map((k) => this._key(k));
@@ -549,6 +564,21 @@ export abstract class CacheBase<
     const all = [...new Set([...refs, ...members, ...keys])];
     if (all.length > 0) {
       await this.remove(all);
+    }
+  }
+
+  /** A value never starts with `\x01`: the Redis drivers mark a value with its revision so. */
+  private _checkValue(value: string): void {
+    if (value.startsWith('\x01')) {
+      throw new DeveloperError(
+        'leyyo.cache.reserved-value',
+        'A cache value does not start with \\x01',
+        {
+          cache: this.name,
+          hint: 'A value that starts with \\x01 carries its revision (setIfNewer, retire); a plain value of that form would be read as one.',
+          fix: 'Encode the value (JSON never starts with \\x01), or prefix it with another character.',
+        },
+      );
     }
   }
 

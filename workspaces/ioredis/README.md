@@ -65,7 +65,16 @@ CacheIoredis.create('sessions')
 - A lost connection is logged once (`cache connection lost, reconnecting`) and once when it is
   back (`cache connection is back`), never per failed try or per command. Calls made on the
   client of `.native` are the application's own: it handles and logs their failures.
-- Redis Cluster is not supported yet: the value and its revision live in two keys.
+- **Topology** (`topology` of the connection), said once in the setup:
+
+  | Setup        | Servers                                                 | What changes                                                                                                                          |
+  | ------------ | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+  | nothing      | one server, or a primary with Sentinel                  | transactions and the scripts of several keys (`follow`, `setLinked`, `purge`) run as one command                                      |
+  | `.cluster()` | a Redis Cluster; the URL is its first node              | the cluster client; commands of several keys (`getMany`, `setMany`, `delete`) go key by key, the scripts of several keys take steps   |
+  | `.proxy()`   | servers behind a proxy that shares the keys (Twemproxy) | RESP2 without `HELLO`, `CLIENT SETINFO`, `INFO` or `QUIT`; never `MULTI` (a pipeline instead); the scripts of several keys take steps |
+
+  A value and its revision (`setIfNewer`, `retire`) live in one key, so those scripts run as one
+  command everywhere. A value never starts with `\x01`, the mark of a value with its revision.
 
 <!-- lists:start -->
 

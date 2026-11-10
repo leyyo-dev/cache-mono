@@ -4,7 +4,7 @@ import { cache, CacheUnavailableError, type CacheBase } from '@leyyo/cache';
 /** What a cache-aside is made of: where it keeps its values, how it loads them, how long. */
 export interface CacheAsideOptions<T> {
   /**
-   * The first part of its keys, kebab-case (`fx-rate`); a value is kept under `<name>:@:<id>`,
+   * The first part of its keys, kebab-case (`fx-rate`); a value is kept under `<name>:@:{<id>}`,
    * under the prefix of the connection.
    */
   readonly name: string;
@@ -308,11 +308,13 @@ export class CacheAside<T> {
   }
 
   /**
-   * The key of a value: `<name>:@:<id>`. `@` marks a value, `#` a link and `$` a reference; the
-   * id and the key of a link are encoded, so the marks and `:` never come from them.
+   * The key of a value: `<name>:@:{<id>}`. `@` marks a value, `#` a link and `$` a reference; the
+   * id and the key of a link are encoded, so the marks, `:` and braces never come from them. The
+   * braces are a hash tag: on a Redis Cluster (or a proxy with `hash_tag`) a value and its
+   * reference share a slot.
    */
   private _key(id: string): string {
-    return `${this.name}:@:${encodeURIComponent(id)}`;
+    return `${this.name}:@:{${encodeURIComponent(id)}}`;
   }
 
   /**
@@ -323,9 +325,9 @@ export class CacheAside<T> {
     return `${this.name}:#${link}:${encodeURIComponent(key)}`;
   }
 
-  /** The key of the reference of an id: `<name>:$:<id>`, the set of its links. */
+  /** The key of the reference of an id: `<name>:$:{<id>}`, the set of its links. */
   private _refKey(id: string): string {
-    return `${this.name}:$:${encodeURIComponent(id)}`;
+    return `${this.name}:$:{${encodeURIComponent(id)}}`;
   }
 
   private _linkOf(link: string): CacheAsideLink<T> {
