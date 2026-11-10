@@ -1,0 +1,92 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                             ░██
+                             ░██
+ ░███████  ░██████  ░███████ ░████████  ░███████
+░██    ░██      ░██░██    ░██░██    ░██░██    ░██
+░██        ░███████░██       ░██    ░██░█████████
+░██    ░██░██   ░██░██    ░██░██    ░██░██
+ ░███████  ░█████░██░███████ ░██    ░██ ░███████
+
+                   ░██       ░██
+                             ░██
+ ░██████  ░███████ ░██ ░████████ ░███████
+      ░██░██       ░██░██    ░██░██    ░██
+ ░███████ ░███████ ░██░██    ░██░█████████
+░██   ░██       ░██░██░██   ░███░██
+ ░█████░██░███████ ░██ ░█████░██ ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 cache
+🟩 cache-aside
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+# @leyyo/cache-aside
+
+Cache-aside with negative entries over a Leyyo cache connection, for any kind of value: the
+records of a store, the answers of another service, anything loaded by an id. It follows the
+leyyo `cas` rule, so an application does not write it again.
+
+```bash
+npm install @leyyo/core @leyyo/cache @leyyo/cache-aside
+```
+
+## Use
+
+Make one `CacheAside` per kind of value, with its name, its loaders and its TTLs; then read and
+forget by id only:
+
+```ts
+import { CacheAside } from '@leyyo/cache-aside';
+
+const products = new CacheAside<Product>({
+  name: 'product', // keys are <prefix>:product:<id>
+  load: (id) => productStore.find(id),
+  loadMany: (ids) => productStore.findMany(ids), // optional
+  idOf: (p) => p.id,
+  // optional secondary keys: how to load by each, and the key of a value
+  links: { code: { load: (code) => productStore.findByCode(code), keyOf: (p) => p.code } },
+  ttlSeconds: 600, // the default
+  missingTtlSeconds: 300, // the default
+  cache: 'main', // the default connection
+});
+
+await products.read('42');
+await products.readMany(['42', '43']);
+await products.readBy('code', 'ABC-1');
+
+// after any write of the source (an insert too), by id only
+await products.forget(['42']);
+```
+
+- A read takes the cache first, then its entry of "not found", then the loader, and keeps what
+  the loader answered: the value for `ttlSeconds`, "not found" for `missingTtlSeconds`, so a
+  missing id never reaches the source again and again. Values are kept as JSON.
+- Reads of one id at the same time in the process call the loader once and share its answer and
+  its error. `readMany` asks the cache once and calls `loadMany` once for the rest.
+- `forget` is the invalidation of every write (update, delete, insert, upsert): a value and its
+  entry of "not found" share the key. It is by id only.
+- A link keeps the id its key leads to; the value is kept once, under its id. A link has no entry
+  of "not found": a record added a moment ago, by another pod too, is found by its code at once.
+  A link whose value no longer has the key (the code changed) is dropped and loaded again, so
+  `forget` by id covers the links.
+- An unavailable cache only costs a load: nothing is logged per call, the connection tells when it
+  is lost and when it is back. A failing loader keeps nothing; the next read tries the source
+  again.
+
+## Developer errors
+
+| Key                              | When                                              |
+| -------------------------------- | ------------------------------------------------- |
+| `leyyo.cache.aside.invalid-name` | the name or a link name is not kebab-case         |
+| `leyyo.cache.aside.invalid-ttl`  | a TTL is not a whole number of seconds, 1 or more |
+| `leyyo.cache.aside.no-id-of`     | links are given without `idOf`                    |
+| `leyyo.cache.aside.unknown-link` | `readBy` names a link not given                   |

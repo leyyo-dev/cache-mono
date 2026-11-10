@@ -4,7 +4,8 @@ Leyyo monorepo of caches (the leyyo `mon` rules). The base package `@leyyo/cache
 `workspaces/base`; every driver is `@leyyo/cache-{role}` in `workspaces/{role}`. The root
 `workspaces` field lists them in build order. The developer tools (version, commit, publish,
 banner) come from the global leyyo CLI (`npm i -g @leyyo/cli-runner`); nothing a CI runs needs it.
-`workspaces.md` lists the drivers planned.
+`workspaces.md` lists the drivers planned. `@leyyo/cache-aside` (`workspaces/aside`) is not a driver: cache-aside over any connection
+(the leyyo `cas` rule), for applications and for leyyo/entity-mono.
 
 ## Dependencies
 

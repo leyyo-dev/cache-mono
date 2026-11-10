@@ -6,6 +6,9 @@
     },
     "workspaces/memcached": {
       "ignoreDependencies": ["tslib"]
+    },
+    "workspaces/aside": {
+      "ignoreDependencies": ["tslib"]
     }
   }
 }
