@@ -278,7 +278,7 @@ export class CacheRedis extends CacheBase<RedisClient, CacheRedisOptions> {
   }
 
   protected override async readLinked(link: string): Promise<string | undefined> {
-    const value = (await this.native.sendCommand(['EVAL', FOLLOW, '1', link])) as string | null;
+    const value = await this.native.sendCommand<string | null>(['EVAL', FOLLOW, '1', link]);
     return value ?? undefined;
   }
 
