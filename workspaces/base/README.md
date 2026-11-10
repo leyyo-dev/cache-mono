@@ -38,17 +38,20 @@ await main.setIfNewer('order:1', json, revision, 600); // refused when a newer r
 await main.retire('order:1', revision, 600); // after the record changed in the store
 ```
 
-| Method                                  | What it does                                                                 |
-| --------------------------------------- | ---------------------------------------------------------------------------- |
-| `get`, `getMany`                        | values, `undefined` when missing; `getMany` keeps order                      |
-| `set`, `setMany`                        | values with a TTL in seconds, in one command                                 |
-| `setIfNewer(key, value, revision, ttl)` | writes unless a higher revision is cached or remembered                      |
-| `retire(key, revision, ttl)`            | removes the value and remembers the revision                                 |
-| `delete(keys)`                          | removes values and their revisions                                           |
-| `addToSet`, `members`                   | sets of strings, e.g. every key that belongs to a record                     |
-| `addRefs(ref, keys, ttl)`               | a reference set of keys of this cache, kept as full keys                     |
-| `purge(refs, keys)`                     | removes reference sets with their keys, and keys; one atomic script on Redis |
-| `ping`                                  | for health checks                                                            |
+| Method                                  | What it does                                                                                      |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `get`, `getMany`                        | values, `undefined` when missing; `getMany` keeps order                                           |
+| `set`, `setMany`                        | values with a TTL in seconds, in one command                                                      |
+| `setIfNewer(key, value, revision, ttl)` | writes unless a higher revision is cached or remembered                                           |
+| `retire(key, revision, ttl)`            | removes the value and remembers the revision                                                      |
+| `delete(keys)`                          | removes values and their revisions                                                                |
+| `addToSet`, `members`                   | sets of strings, e.g. every key that belongs to a record                                          |
+| `addRefs(ref, keys, ttl)`               | a reference set of keys of this cache, kept as full keys                                          |
+| `fullKey(key)`                          | the key with the prefix: what a link holds                                                        |
+| `setWithRef(ref, entries, ttl)`         | writes entries and adds them to a reference set; one atomic script on Redis                       |
+| `follow(link)`                          | the value of the full key a link holds, dropping a link whose target is gone; one script on Redis |
+| `purge(refs, keys)`                     | removes reference sets with their keys, and keys; one atomic script on Redis                      |
+| `ping`                                  | for health checks                                                                                 |
 
 - Keys are `<prefix>:<key>`; the prefix is the service name unless the options (or the config's
   `CACHE_{DRIVER}_PREFIX`) set one.
@@ -84,12 +87,12 @@ the metrics endpoint:
 | `cache_requests_total`             | `connection`, `op`, `result` |
 | `cache_operation_duration_seconds` | `connection`, `op`           |
 
-| `op`       | Methods                                               |
-| ---------- | ----------------------------------------------------- |
-| `get`      | `get`, `members` (an empty set is a `miss`)           |
-| `get-many` | `getMany`                                             |
-| `set`      | `set`, `setMany`, `setIfNewer`, `addToSet`, `addRefs` |
-| `delete`   | `delete`, `retire`, `purge`                           |
+| `op`       | Methods                                                             |
+| ---------- | ------------------------------------------------------------------- |
+| `get`      | `get`, `members` (an empty set is a `miss`)                         |
+| `get-many` | `getMany`                                                           |
+| `set`      | `set`, `setMany`, `setIfNewer`, `addToSet`, `addRefs`, `setWithRef` |
+| `delete`   | `delete`, `retire`, `purge`                                         |
 
 `result` is `hit` or `miss` for reads, `ok` for writes and `error` for a failure; `get-many` counts
 its keys, every other request counts once. `ping` is not measured. Without `@leyyo/app-infra`

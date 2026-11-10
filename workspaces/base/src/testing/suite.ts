@@ -128,6 +128,41 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
       expect(await cache.members('p:$:1')).toEqual([]);
       expect(await cache.members('p:$:2')).toEqual([`${prefix}:p:#code:B`]);
     });
+
+    it(`[${String(file)}.3.3] setWithRef writes the entries and adds their keys to the reference`, async () => {
+      await cache.setWithRef(
+        'q:$:7',
+        [
+          ['q:#code:X', '7'],
+          ['q:@:7', 'seven'],
+        ],
+        60,
+      );
+      expect(await cache.getMany(['q:#code:X', 'q:@:7'])).toEqual(['7', 'seven']);
+      expect((await cache.members('q:$:7')).sort()).toEqual([
+        `${prefix}:q:#code:X`,
+        `${prefix}:q:@:7`,
+      ]);
+      await cache.purge(['q:$:7'], []);
+      expect(await cache.getMany(['q:#code:X', 'q:@:7'])).toEqual([undefined, undefined]);
+    });
+
+    it(`[${String(file)}.3.4] follow reads a link and the value of the full key it holds, and drops a link whose target is gone`, async () => {
+      await cache.setWithRef(
+        'r:$:8',
+        [
+          ['r:#code:Y', cache.fullKey('r:@:8')],
+          ['r:@:8', 'eight'],
+        ],
+        60,
+      );
+      expect(await cache.follow('r:#code:Y')).toBe('eight');
+      expect(await cache.follow('r:#code:none')).toBeUndefined();
+      await cache.delete(['r:@:8']);
+      expect(await cache.follow('r:#code:Y')).toBeUndefined();
+      expect(await cache.get('r:#code:Y')).toBeUndefined();
+      await cache.purge(['r:$:8'], []);
+    });
   });
 
   describe(`[${String(file)}.4] checks and failures`, () => {

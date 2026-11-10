@@ -74,11 +74,14 @@ await products.forget(['42']);
   its error. `readMany` asks the cache once and calls `loadMany` once for the rest.
 - `forget` is the invalidation of every write (update, delete, insert, upsert): a value and its
   entry of "not found" share the key. It is by id only.
-- Two kinds of keys serve the links: a link (`product:#code:ABC => 42`, one per secondary key)
+- Two kinds of keys serve the links: a link (`product:#code:ABC => <prefix>:product:@:42`, the
+  full key of the value, one per secondary key)
   and the reference of the id (`product:$:42 => [its links]`). `forget` by id reads the
   reference and drops the links with the value, so a code that changed leads nowhere at once.
-  The reference holds full keys, so on Redis `forget` is one atomic command (`purge` of
-  `@leyyo/cache`).
+  The reference holds full keys. On Redis each step is one atomic script of `@leyyo/cache`:
+  `readBy` follows the link to the value (`follow`, which drops a link whose value is gone), a
+  load writes the link, the value and the reference together (`setWithRef`), and `forget`
+  removes them (`purge`).
 - A link has no entry of "not found": a record added a moment ago, by another pod too, is found
   by its code at once. A link whose value no longer has its key (its reference lost while the
   cache was down) is dropped at the next read and loaded again.

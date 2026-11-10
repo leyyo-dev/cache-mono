@@ -48,6 +48,30 @@ for i = refs + 1, #KEYS do
 end
 return 1`;
 
+// Writes keys and adds them to a reference set, with one TTL, in one atomic command: KEYS[1] is
+// the set, KEYS[2..] the keys; ARGV[1] the TTL, ARGV[2..] the values of KEYS[2..].
+const SET_WITH_REF = `
+local ttl = ARGV[1]
+for i = 2, #KEYS do
+  redis.call('SET', KEYS[i], ARGV[i], 'EX', ttl)
+  redis.call('SADD', KEYS[1], KEYS[i])
+end
+redis.call('EXPIRE', KEYS[1], ttl)
+return 1`;
+
+// Follows a link in one atomic command: KEYS[1] holds a full key; answers its value, or nil
+// without the link or its target, removing a link whose target is gone.
+const FOLLOW = `
+local target = redis.call('GET', KEYS[1])
+if not target then
+  return false
+end
+local value = redis.call('GET', target)
+if not value then
+  redis.call('DEL', KEYS[1])
+end
+return value`;
+
 // Options Leyyo owns: the prefix comes from `.cache(...)`, the connection opens with the lifecycle
 // and commands fail at once while it is down.
 const OWNED = ['lazyConnect', 'enableOfflineQueue', 'keyPrefix'] as const;
@@ -246,6 +270,26 @@ export class CacheIoredis extends CacheBase<Redis, CacheIoredisOptions> {
         .sadd(key, ...members)
         .expire(key, ttlSeconds)
         .exec(),
+    );
+  }
+
+  protected override async readLinked(link: string): Promise<string | undefined> {
+    const value = (await this.native.eval(FOLLOW, 1, link)) as string | null;
+    return value ?? undefined;
+  }
+
+  protected override async writeWithRef(
+    ref: string,
+    entries: readonly (readonly [string, string])[],
+    ttlSeconds: number,
+  ): Promise<void> {
+    await this.native.eval(
+      SET_WITH_REF,
+      entries.length + 1,
+      ref,
+      ...entries.map(([k]) => k),
+      String(ttlSeconds),
+      ...entries.map(([, v]) => v),
     );
   }
 

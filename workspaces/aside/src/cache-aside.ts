@@ -203,12 +203,15 @@ export class CacheAside<T> {
     const spec = this._linkOf(link);
     const connection = cache.get(this._options.cache);
     const linkKey = this._linkKey(link, key);
-    const id = await this._get(connection, linkKey);
-    if (id !== undefined) {
-      const value = await this.read(id);
+    // The link holds the full key of the value: one command reads both on Redis.
+    // A link whose value is gone is removed on the way.
+    const linked = await this._follow(connection, linkKey);
+    if (linked !== undefined) {
+      const value = this._decode(linked);
       if (value !== undefined && spec.keyOf(value) === key) {
         return value;
       }
+      // The value no longer has the key: the link is stale.
       await this._delete([linkKey]);
     }
     const flight = `${link}\u0000${key}`;
@@ -221,16 +224,13 @@ export class CacheAside<T> {
         const value = await spec.load(key);
         if (value !== undefined) {
           const found = (this._options.idOf as (value: T) => string)(value);
-          await this._set(
-            connection,
-            [
-              [linkKey, found],
-              [this._key(found), JSON.stringify(value)],
-            ],
-            this._ttl,
-          );
-          // The reference of the id: its links, so `forget` drops them with the value.
-          await this._addRef(connection, found, linkKey);
+          const valueKey = this._key(found);
+          // The link (holding the full key of the value), the value and the reference of the id,
+          // in one atomic command on Redis; `forget` drops them together.
+          await this._setWithRef(connection, this._refKey(found), [
+            [linkKey, connection.fullKey(valueKey)],
+            [valueKey, JSON.stringify(value)],
+          ]);
         }
         return value;
       } finally {
@@ -266,10 +266,26 @@ export class CacheAside<T> {
     }
   }
 
-  /** Adds a link to the reference of its id; an unavailable cache is skipped. */
-  private async _addRef(connection: CacheBase, id: string, linkKey: string): Promise<void> {
+  /** Follows a link; an unavailable cache answers nothing, so the loader runs. */
+  private async _follow(connection: CacheBase, linkKey: string): Promise<string | undefined> {
     try {
-      await connection.addRefs(this._refKey(id), [linkKey], this._ttl);
+      return await connection.follow(linkKey);
+    } catch (e) {
+      if (e instanceof CacheUnavailableError) {
+        return undefined;
+      }
+      throw e;
+    }
+  }
+
+  /** Writes entries with the reference of their id; an unavailable cache is skipped. */
+  private async _setWithRef(
+    connection: CacheBase,
+    refKey: string,
+    entries: readonly (readonly [string, string])[],
+  ): Promise<void> {
+    try {
+      await connection.setWithRef(refKey, entries, this._ttl);
     } catch (e) {
       if (!(e instanceof CacheUnavailableError)) {
         throw e;
@@ -327,21 +343,6 @@ export class CacheAside<T> {
       );
     }
     return spec;
-  }
-
-  /** Writes entries with one TTL; an unavailable cache is skipped. */
-  private async _set(
-    connection: CacheBase,
-    entries: readonly (readonly [string, string])[],
-    ttlSeconds: number,
-  ): Promise<void> {
-    try {
-      await connection.setMany(entries, ttlSeconds);
-    } catch (e) {
-      if (!(e instanceof CacheUnavailableError)) {
-        throw e;
-      }
-    }
   }
 
   private _decode(value: string): T | undefined {

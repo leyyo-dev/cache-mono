@@ -379,6 +379,48 @@ export abstract class CacheBase<
   }
 
   /**
+   * The full key of a key, with the prefix of the connection: what a link holds, so `follow` and
+   * scripts reach its target without building it again.
+   * @throws {DeveloperError} `leyyo.cache.invalid-key` for an empty key.
+   */
+  fullKey(key: string): string {
+    return this._key(key);
+  }
+
+  /**
+   * Follows a link: reads the link, which holds a full key (`fullKey`), and the value of that key;
+   * a link whose target is gone is removed on the way. In one atomic command on Redis (a script),
+   * in steps elsewhere. `undefined` without the link or its target.
+   */
+  async follow(linkKey: string): Promise<string | undefined> {
+    const full = this._key(linkKey);
+    return this._run(
+      'follow',
+      () => this.readLinked(full),
+      'get',
+      (v) => (v === undefined ? { miss: 1 } : { hit: 1 }),
+    );
+  }
+
+  /**
+   * Writes the entries and adds their keys to a reference set, all with one TTL: a link and its
+   * reference together, in one atomic command on Redis (a script), in two steps elsewhere.
+   */
+  async setWithRef(
+    refKey: string,
+    entries: readonly (readonly [string, string])[],
+    ttlSeconds: number,
+  ): Promise<void> {
+    this._checkTtl(ttlSeconds);
+    if (entries.length === 0) {
+      return;
+    }
+    const ref = this._key(refKey);
+    const full = entries.map(([k, v]): [string, string] => [this._key(k), v]);
+    await this._run('setWithRef', () => this.writeWithRef(ref, full, ttlSeconds), 'set');
+  }
+
+  /**
    * Removes the reference sets with every key they hold, and the keys; in one atomic command on
    * Redis (a script), in two steps elsewhere. Revisions remembered by `retire` stay.
    */
@@ -421,6 +463,39 @@ export abstract class CacheBase<
   ): Promise<void>;
   /** Reads the set of a full key. */
   protected abstract readMembers(key: string): Promise<string[]>;
+
+  /**
+   * Reads a full link key and the full key it holds, and removes the link when its target is
+   * gone; a driver with scripts does it in one command. Here: in steps.
+   */
+  protected async readLinked(link: string): Promise<string | undefined> {
+    const target = await this.readOne(link);
+    if (target === undefined) {
+      return undefined;
+    }
+    const value = await this.readOne(target);
+    if (value === undefined) {
+      await this.remove([link]);
+    }
+    return value;
+  }
+
+  /**
+   * Writes full keys and adds them to a full reference key, with one TTL; a driver with scripts
+   * does it in one command. Here: the values first, then the reference.
+   */
+  protected async writeWithRef(
+    ref: string,
+    entries: readonly (readonly [string, string])[],
+    ttlSeconds: number,
+  ): Promise<void> {
+    await this.writeMany(entries, ttlSeconds);
+    await this.addMembers(
+      ref,
+      entries.map(([k]) => k),
+      ttlSeconds,
+    );
+  }
 
   /**
    * Removes full reference keys with the full keys they hold, and full keys; a driver with
