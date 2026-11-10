@@ -9,6 +9,9 @@ import {
 import { Cluster, Redis, type RedisOptions } from 'ioredis';
 import { CacheIoredisConfig, type CacheIoredisOptions } from './config/ioredis.config.ts';
 
+/** The keys `SCAN` looks at in one step of `deleteByPrefix`. */
+const SCAN_COUNT = 500;
+
 /**
  * The setup of `CacheIoredis`: `.configure(...)`, `.native(...)` with the options of ioredis
  * (Leyyo sets `lazyConnect`, `enableOfflineQueue` and `keyPrefix`; given ones are ignored with a
@@ -263,6 +266,30 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
 
   protected async writeRetired(key: string, revision: number, ttlSeconds: number): Promise<void> {
     await this.native.eval(cacheRedisKit.retire, 1, key, String(revision), String(ttlSeconds));
+  }
+
+  /**
+   *
+   */
+  protected override readonly hasScan = true;
+
+  protected override async removeMatching(pattern: string): Promise<number> {
+    // A cluster keeps its keys on its masters: each is gone over on its own.
+    const nodes = this.native instanceof Cluster ? this.native.nodes('master') : [this.native];
+    let count = 0;
+    for (const node of nodes) {
+      for await (const keys of node.scanStream({ match: pattern, count: SCAN_COUNT })) {
+        const found = keys as string[];
+        // One key at a time on a cluster: the keys of one batch may sit in different slots.
+        count +=
+          this.topology === 'cluster'
+            ? (await Promise.all(found.map((k) => node.unlink(k)))).reduce((a, n) => a + n, 0)
+            : found.length === 0
+              ? 0
+              : await node.unlink(...found);
+      }
+    }
+    return count;
   }
 
   protected async remove(keys: readonly string[]): Promise<number> {

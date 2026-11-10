@@ -165,6 +165,34 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
       await cache.purge(['w:$:9'], ['w:@:9']);
       expect(await cache.getMany(['w:#code:Z', 'w:@:9'])).toEqual([undefined, undefined]);
     });
+    it(`[${String(file)}.3.6] deleteByPrefix removes the keys under a prefix, when the keys can be listed`, async () => {
+      await cache.setMany(
+        [
+          ['z*:@:{1}', 'one'],
+          ['z*:#code:A', 'a'],
+          ['z*:@:{2}', 'two'],
+          ['zz:@:{3}', 'three'],
+        ],
+        60,
+      );
+      await cache.addRefs('z*:$:{1}', ['z*:#code:A'], 60);
+      if (!cache.canScan) {
+        await expect(cache.deleteByPrefix('z*:')).rejects.toThrow(DeveloperError);
+        await cache.delete(['z*:@:{1}', 'z*:#code:A', 'z*:@:{2}', 'zz:@:{3}', 'z*:$:{1}']);
+        return;
+      }
+      // `*` of the prefix is a plain character, not a pattern: `zz:` stays.
+      expect(await cache.deleteByPrefix('z*:')).toBe(4);
+      expect(await cache.getMany(['z*:@:{1}', 'z*:#code:A', 'z*:@:{2}', 'zz:@:{3}'])).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        'three',
+      ]);
+      expect(await cache.members('z*:$:{1}')).toEqual([]);
+      expect(await cache.deleteByPrefix('z*:')).toBe(0);
+      await cache.delete(['zz:@:{3}']);
+    });
   });
 
   describe(`[${String(file)}.4] checks and failures`, () => {

@@ -18,6 +18,9 @@ import {
 } from 'redis';
 import { CacheRedisConfig, type CacheRedisOptions } from './config/redis.config.ts';
 
+/** The keys `SCAN` looks at in one step of `deleteByPrefix`. */
+const SCAN_COUNT = 500;
+
 /** The client of node-redis. */
 export type RedisClient = ReturnType<typeof createClient>;
 
@@ -263,6 +266,33 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
       keys: [key],
       arguments: [String(revision), String(ttlSeconds)],
     });
+  }
+
+  /**
+   *
+   */
+  protected override readonly hasScan = true;
+
+  protected override async removeMatching(pattern: string): Promise<number> {
+    // A cluster keeps its keys on its masters: each is gone over on its own.
+    const cluster = this._cluster;
+    const nodes =
+      cluster === undefined
+        ? [this._one()]
+        : await Promise.all(cluster.masters.map((m) => cluster.nodeClient(m)));
+    let count = 0;
+    for (const node of nodes) {
+      for await (const keys of node.scanIterator({ MATCH: pattern, COUNT: SCAN_COUNT })) {
+        // One key at a time on a cluster: the keys of one batch may sit in different slots.
+        count +=
+          cluster !== undefined
+            ? (await Promise.all(keys.map((k) => node.unlink(k)))).reduce((a, n) => a + n, 0)
+            : keys.length === 0
+              ? 0
+              : await node.unlink(keys);
+      }
+    }
+    return count;
   }
 
   protected async remove(keys: readonly string[]): Promise<number> {

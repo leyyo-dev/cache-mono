@@ -364,6 +364,43 @@ export abstract class CacheBase<
     return this._run('delete', () => this.remove(full), 'delete');
   }
 
+  /**
+   * Whether the keys under a prefix can be found (`deleteByPrefix`): Redis alone or as a cluster;
+   * not behind a proxy (Twemproxy has no `SCAN`), not Memcached.
+   */
+  get canScan(): boolean {
+    return this.hasScan && this.topology !== 'proxy';
+  }
+
+  /** Whether the driver goes over keys with `SCAN` (`removeMatching`); off by default. */
+  protected readonly hasScan: boolean = false;
+
+  /**
+   * Removes every key that starts with the prefix (after the connection's own), going over the
+   * keys with `SCAN`; returns how many it removed. Slow on a large cache: for a clear asked by
+   * hand, never on the path of a request.
+   * @throws {DeveloperError} `leyyo.cache.scan-unsupported` when `canScan` is false,
+   * `leyyo.cache.invalid-key` for an empty prefix.
+   */
+  async deleteByPrefix(prefix: string): Promise<number> {
+    const full = this._key(prefix);
+    if (!this.canScan) {
+      throw new DeveloperError(
+        'leyyo.cache.scan-unsupported',
+        'The keys of this cache connection cannot be listed',
+        {
+          cache: this.name,
+          topology: this.topology,
+          hint: 'deleteByPrefix goes over the keys with SCAN, which only Redis alone or a Redis Cluster offer; a proxy (Twemproxy) and Memcached do not.',
+          fix: 'Check cache.canScan before the call and delete known keys with delete(keys) otherwise; the rest leave with their TTL.',
+        },
+      );
+    }
+    // A glob of SCAN MATCH: the marks of a pattern in the prefix are escaped.
+    const pattern = `${full.replace(/[*?[\]\\]/g, (c) => `\\${c}`)}*`;
+    return this._run('deleteByPrefix', () => this.removeMatching(pattern), 'delete');
+  }
+
   /** Adds members to the set of a key and sets the TTL of the set. */
   async addToSet(key: string, members: readonly string[], ttlSeconds: number): Promise<void> {
     this._checkTtl(ttlSeconds);
@@ -491,6 +528,19 @@ export abstract class CacheBase<
   protected abstract writeRetired(key: string, revision: number, ttlSeconds: number): Promise<void>;
   /** Removes full keys and their remembered revisions; counts the values that existed. */
   protected abstract remove(keys: readonly string[]): Promise<number>;
+  /**
+   * Removes the keys matching a `SCAN` pattern; returns how many. Only drivers whose `canScan` is
+   * true override it.
+   */
+  protected removeMatching(pattern: string): Promise<number> {
+    throw new DeveloperError('leyyo.cache.scan-unsupported', 'The driver has no SCAN', {
+      cache: this.name,
+      pattern,
+      hint: 'canScan is true but the driver does not override removeMatching.',
+      fix: 'Override removeMatching(pattern) in the driver, or leave canScan false.',
+    });
+  }
+
   /** Adds members to the set of a full key and sets its TTL. */
   protected abstract addMembers(
     key: string,

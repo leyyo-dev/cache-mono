@@ -126,6 +126,17 @@ export class CacheMemory extends CacheBase<MemoryStore> {
     return Promise.resolve(count);
   }
 
+  protected override readonly hasScan = true;
+
+  /** The pattern of `deleteByPrefix` is an escaped prefix and `*`; keys starting with it go. */
+  protected override removeMatching(pattern: string): Promise<number> {
+    const prefix = pattern.slice(0, -1).replace(/\\(.)/g, '$1');
+    const keys = [...this._store.entries.keys(), ...this._store.revisions.keys()].filter((k) =>
+      k.startsWith(prefix),
+    );
+    return this.remove([...new Set(keys)]);
+  }
+
   protected addMembers(key: string, members: readonly string[], ttlSeconds: number): Promise<void> {
     const current = this._live(key)?.value;
     const set = current instanceof Set ? current : new Set<string>();
