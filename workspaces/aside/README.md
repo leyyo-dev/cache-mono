@@ -80,7 +80,8 @@ await products.forget(['42']);
   reference and drops the links with the value, so a code that changed leads nowhere at once.
   The reference holds full keys. On Redis each step is one atomic script of `@leyyo/cache`:
   `readBy` follows the link to the value (`follow`, which drops a link whose value is gone), a
-  load writes the link, the value and the reference together (`setWithRef`), and `forget`
+  load writes the value, its link and the reference together (`setLinked`; the reference holds
+  the links only), and `forget`
   removes them (`purge`).
 - A link has no entry of "not found": a record added a moment ago, by another pod too, is found
   by its code at once. A link whose value no longer has its key (its reference lost while the

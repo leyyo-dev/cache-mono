@@ -129,31 +129,9 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
       expect(await cache.members('p:$:2')).toEqual([`${prefix}:p:#code:B`]);
     });
 
-    it(`[${String(file)}.3.3] setWithRef writes the entries and adds their keys to the reference`, async () => {
-      await cache.setWithRef(
-        'q:$:7',
-        [
-          ['q:#code:X', '7'],
-          ['q:@:7', 'seven'],
-        ],
-        60,
-      );
-      expect(await cache.getMany(['q:#code:X', 'q:@:7'])).toEqual(['7', 'seven']);
-      expect((await cache.members('q:$:7')).sort()).toEqual([
-        `${prefix}:q:#code:X`,
-        `${prefix}:q:@:7`,
-      ]);
-      await cache.purge(['q:$:7'], []);
-      expect(await cache.getMany(['q:#code:X', 'q:@:7'])).toEqual([undefined, undefined]);
-    });
-
     it(`[${String(file)}.3.4] follow reads a link and the value of the full key it holds, and drops a link whose target is gone`, async () => {
-      await cache.setWithRef(
-        'r:$:8',
-        [
-          ['r:#code:Y', cache.fullKey('r:@:8')],
-          ['r:@:8', 'eight'],
-        ],
+      await cache.setLinked(
+        { target: 'r:@:8', value: 'eight', links: ['r:#code:Y', 'r:#mail:y'], ref: 'r:$:8' },
         60,
       );
       expect(await cache.follow('r:#code:Y')).toBe('eight');
@@ -161,7 +139,18 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
       await cache.delete(['r:@:8']);
       expect(await cache.follow('r:#code:Y')).toBeUndefined();
       expect(await cache.get('r:#code:Y')).toBeUndefined();
+      expect(await cache.members('r:$:8')).toEqual([`${prefix}:r:#mail:y`]);
       await cache.purge(['r:$:8'], []);
+    });
+
+    it(`[${String(file)}.3.5] setLinked writes the links to the full key of the target and only the links to its reference`, async () => {
+      await cache.set('w:@:9', 'nine', 60);
+      await cache.setLinked({ target: 'w:@:9', links: ['w:#code:Z'], ref: 'w:$:9' }, 60);
+      expect(await cache.get('w:#code:Z')).toBe(`${prefix}:w:@:9`);
+      expect(await cache.get('w:@:9')).toBe('nine');
+      expect(await cache.members('w:$:9')).toEqual([`${prefix}:w:#code:Z`]);
+      await cache.purge(['w:$:9'], ['w:@:9']);
+      expect(await cache.getMany(['w:#code:Z', 'w:@:9'])).toEqual([undefined, undefined]);
     });
   });
 

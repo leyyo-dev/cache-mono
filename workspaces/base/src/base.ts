@@ -17,6 +17,15 @@ export interface CacheOptions {
   readonly prefix?: string | undefined;
 }
 
+/** The TTL of a reference set written again by `removeMembers` (its own TTL is not known). */
+const REF_TTL_SECONDS = 600;
+
+/** The reference of a target key: `<head>:@:<id>` → `<head>:$:<id>`; `undefined` otherwise. */
+function refOf(target: string): string | undefined {
+  const at = target.lastIndexOf(':@:');
+  return at < 0 ? undefined : `${target.slice(0, at)}:$:${target.slice(at + 3)}`;
+}
+
 /** The name of a connection created without one. */
 export const CACHE_DEFAULT_NAME = 'main';
 
@@ -389,7 +398,7 @@ export abstract class CacheBase<
 
   /**
    * Follows a link: reads the link, which holds a full key (`fullKey`), and the value of that key;
-   * a link whose target is gone is removed on the way. In one atomic command on Redis (a script),
+   * a link whose target is gone is removed on the way, from the reference of the target too. In one atomic command on Redis (a script),
    * in steps elsewhere. `undefined` without the link or its target.
    */
   async follow(linkKey: string): Promise<string | undefined> {
@@ -403,21 +412,33 @@ export abstract class CacheBase<
   }
 
   /**
-   * Writes the entries and adds their keys to a reference set, all with one TTL: a link and its
-   * reference together, in one atomic command on Redis (a script), in two steps elsewhere.
+   * Writes links to a target key, each holding its full key (`fullKey`), and adds them to the
+   * reference of the target; writes the value of the target too when it is given. All with one TTL,
+   * in one atomic command on Redis (a script), in steps elsewhere. Keys follow the marks of leyyo:
+   * a target `<head>:@:<id>` has its reference at `<head>:$:<id>`, its links are `<head>:#<field>:
+   * <value>`.
    */
-  async setWithRef(
-    refKey: string,
-    entries: readonly (readonly [string, string])[],
+  async setLinked(
+    link: {
+      readonly target: string;
+      readonly links: readonly string[];
+      readonly ref: string;
+      readonly value?: string;
+    },
     ttlSeconds: number,
   ): Promise<void> {
     this._checkTtl(ttlSeconds);
-    if (entries.length === 0) {
+    if (link.links.length === 0 && link.value === undefined) {
       return;
     }
-    const ref = this._key(refKey);
-    const full = entries.map(([k, v]): [string, string] => [this._key(k), v]);
-    await this._run('setWithRef', () => this.writeWithRef(ref, full, ttlSeconds), 'set');
+    const target = this._key(link.target);
+    const links = link.links.map((k) => this._key(k));
+    const ref = this._key(link.ref);
+    await this._run(
+      'setLinked',
+      () => this.writeLinked(target, links, ref, link.value, ttlSeconds),
+      'set',
+    );
   }
 
   /**
@@ -465,6 +486,18 @@ export abstract class CacheBase<
   protected abstract readMembers(key: string): Promise<string[]>;
 
   /**
+   * Removes members from the set of a full key. Here: the set is read and written again without
+   * them; drivers with sets of their own override it.
+   */
+  protected async removeMembers(key: string, members: readonly string[]): Promise<void> {
+    const left = (await this.readMembers(key)).filter((m) => !members.includes(m));
+    await this.remove([key]);
+    if (left.length > 0) {
+      await this.addMembers(key, left, REF_TTL_SECONDS);
+    }
+  }
+
+  /**
    * Reads a full link key and the full key it holds, and removes the link when its target is
    * gone; a driver with scripts does it in one command. Here: in steps.
    */
@@ -476,25 +509,35 @@ export abstract class CacheBase<
     const value = await this.readOne(target);
     if (value === undefined) {
       await this.remove([link]);
+      const ref = refOf(target);
+      if (ref !== undefined) {
+        await this.removeMembers(ref, [link]);
+      }
     }
     return value;
   }
 
   /**
-   * Writes full keys and adds them to a full reference key, with one TTL; a driver with scripts
-   * does it in one command. Here: the values first, then the reference.
+   * Writes full link keys holding a full target key, adds them to the full reference key, and
+   * writes the target's value when given; a driver with scripts does it in one command.
    */
-  protected async writeWithRef(
+  protected async writeLinked(
+    target: string,
+    links: readonly string[],
     ref: string,
-    entries: readonly (readonly [string, string])[],
+    value: string | undefined,
     ttlSeconds: number,
   ): Promise<void> {
-    await this.writeMany(entries, ttlSeconds);
-    await this.addMembers(
-      ref,
-      entries.map(([k]) => k),
+    await this.writeMany(
+      [
+        ...(value === undefined ? [] : [[target, value] as const]),
+        ...links.map((l) => [l, target] as const),
+      ],
       ttlSeconds,
     );
+    if (links.length > 0) {
+      await this.addMembers(ref, links, ttlSeconds);
+    }
   }
 
   /**

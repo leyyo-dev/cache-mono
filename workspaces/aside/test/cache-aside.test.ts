@@ -197,10 +197,7 @@ describe('[2.3] links', () => {
     });
     await products.readBy('code', 'ABC');
     expect(await memory.get('product:#code:ABC')).toBe('t:product:@:1');
-    expect((await memory.members('product:$:1')).sort()).toEqual([
-      't:product:#code:ABC',
-      't:product:@:1',
-    ]);
+    expect(await memory.members('product:$:1')).toEqual(['t:product:#code:ABC']);
     await products.forget(['1']);
     expect(await memory.get('product:#code:ABC')).toBeUndefined();
     expect(await memory.get('product:@:1')).toBeUndefined();

@@ -227,10 +227,12 @@ export class CacheAside<T> {
           const valueKey = this._key(found);
           // The link (holding the full key of the value), the value and the reference of the id,
           // in one atomic command on Redis; `forget` drops them together.
-          await this._setWithRef(connection, this._refKey(found), [
-            [linkKey, connection.fullKey(valueKey)],
-            [valueKey, JSON.stringify(value)],
-          ]);
+          await this._setLinked(connection, {
+            target: valueKey,
+            value: JSON.stringify(value),
+            links: [linkKey],
+            ref: this._refKey(found),
+          });
         }
         return value;
       } finally {
@@ -278,14 +280,13 @@ export class CacheAside<T> {
     }
   }
 
-  /** Writes entries with the reference of their id; an unavailable cache is skipped. */
-  private async _setWithRef(
+  /** Writes a value with its links and their reference; an unavailable cache is skipped. */
+  private async _setLinked(
     connection: CacheBase,
-    refKey: string,
-    entries: readonly (readonly [string, string])[],
+    link: { target: string; value: string; links: readonly string[]; ref: string },
   ): Promise<void> {
     try {
-      await connection.setWithRef(refKey, entries, this._ttl);
+      await connection.setLinked(link, this._ttl);
     } catch (e) {
       if (!(e instanceof CacheUnavailableError)) {
         throw e;

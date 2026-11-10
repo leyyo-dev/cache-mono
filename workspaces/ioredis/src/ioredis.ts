@@ -48,19 +48,25 @@ for i = refs + 1, #KEYS do
 end
 return 1`;
 
-// Writes keys and adds them to a reference set, with one TTL, in one atomic command: KEYS[1] is
-// the set, KEYS[2..] the keys; ARGV[1] the TTL, ARGV[2..] the values of KEYS[2..].
-const SET_WITH_REF = `
+// Writes links to a target in one atomic command: KEYS[1] the target, KEYS[2] its reference,
+// KEYS[3..] the links; ARGV[1] the TTL, ARGV[2] the value of the target when ARGV[3] is '1'.
+const SET_LINKED = `
 local ttl = ARGV[1]
-for i = 2, #KEYS do
-  redis.call('SET', KEYS[i], ARGV[i], 'EX', ttl)
-  redis.call('SADD', KEYS[1], KEYS[i])
+if ARGV[3] == '1' then
+  redis.call('SET', KEYS[1], ARGV[2], 'EX', ttl)
 end
-redis.call('EXPIRE', KEYS[1], ttl)
+for i = 3, #KEYS do
+  redis.call('SET', KEYS[i], KEYS[1], 'EX', ttl)
+  redis.call('SADD', KEYS[2], KEYS[i])
+end
+if #KEYS > 2 then
+  redis.call('EXPIRE', KEYS[2], ttl)
+end
 return 1`;
 
 // Follows a link in one atomic command: KEYS[1] holds a full key; answers its value, or nil
-// without the link or its target, removing a link whose target is gone.
+// without the link or its target, removing a link whose target is gone, from the reference of
+// the target too (<head>:@:<id> -> <head>:$:<id>).
 const FOLLOW = `
 local target = redis.call('GET', KEYS[1])
 if not target then
@@ -69,6 +75,10 @@ end
 local value = redis.call('GET', target)
 if not value then
   redis.call('DEL', KEYS[1])
+  local head, id = string.match(target, '^(.*):@:([^:]*)$')
+  if head then
+    redis.call('SREM', head .. ':$:' .. id, KEYS[1])
+  end
 end
 return value`;
 
@@ -278,19 +288,27 @@ export class CacheIoredis extends CacheBase<Redis, CacheIoredisOptions> {
     return value ?? undefined;
   }
 
-  protected override async writeWithRef(
+  protected override async writeLinked(
+    target: string,
+    links: readonly string[],
     ref: string,
-    entries: readonly (readonly [string, string])[],
+    value: string | undefined,
     ttlSeconds: number,
   ): Promise<void> {
     await this.native.eval(
-      SET_WITH_REF,
-      entries.length + 1,
+      SET_LINKED,
+      links.length + 2,
+      target,
       ref,
-      ...entries.map(([k]) => k),
+      ...links,
       String(ttlSeconds),
-      ...entries.map(([, v]) => v),
+      value ?? '',
+      value === undefined ? '0' : '1',
     );
+  }
+
+  protected override async removeMembers(key: string, members: readonly string[]): Promise<void> {
+    await this.native.srem(key, ...members);
   }
 
   protected override async removeRefs(
