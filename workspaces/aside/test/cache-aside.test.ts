@@ -185,4 +185,22 @@ describe('[2.3] links', () => {
     expect(await products.readBy('code', 'GHI')).toEqual({ id: '2', code: 'GHI' });
     STORE.set('2', { id: '2', code: 'DEF' });
   });
+
+  it('[2.3.4] the reference of an id keeps its links, and forget drops them with the value', async () => {
+    const memory = await open();
+    const s = source();
+    const products = new CacheAside<Product>({
+      name: 'product',
+      load: s.load,
+      idOf: (p) => p.id,
+      links: { code: { load: s.byCode, keyOf: (p) => p.code } },
+    });
+    await products.readBy('code', 'ABC');
+    expect(await memory.get('product:by-code:ABC')).toBe('1');
+    expect(await memory.members('product:refs:1')).toEqual(['product:by-code:ABC']);
+    await products.forget(['1']);
+    expect(await memory.get('product:by-code:ABC')).toBeUndefined();
+    expect(await memory.get('product:id:1')).toBeUndefined();
+    expect(await memory.members('product:refs:1')).toEqual([]);
+  });
 });

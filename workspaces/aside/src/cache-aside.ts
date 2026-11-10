@@ -4,8 +4,8 @@ import { cache, CacheUnavailableError, type CacheBase } from '@leyyo/cache';
 /** What a cache-aside is made of: where it keeps its values, how it loads them, how long. */
 export interface CacheAsideOptions<T> {
   /**
-   * The first part of its keys, kebab-case (`fx-rate`); a key is `<name>:<id>`, under the prefix
-   * of the connection.
+   * The first part of its keys, kebab-case (`fx-rate`); a value is kept under `<name>:id:<id>`,
+   * under the prefix of the connection.
    */
   readonly name: string;
   /** Loads the value of one id from its source; `undefined` when there is none. */
@@ -192,9 +192,10 @@ export class CacheAside<T> {
 
   /**
    * The value a secondary key leads to: through the cache's link to its id, or from the link's
-   * loader, which keeps the link and the value. A link has no entry of "not found": a record
-   * added a moment ago is found at once. A link whose value no longer has the key (the code
-   * changed) is dropped and loaded again, so `forget` by id is the only invalidation.
+   * loader, which keeps the link, the value and the reference of the id (`id => [links]`), so
+   * `forget` by id drops the links too. A link has no entry of "not found": a record added a
+   * moment ago is found at once. A link whose value no longer has the key (a reference lost to
+   * an unavailable cache) is dropped and loaded again.
    * @throws {DeveloperError} `leyyo.cache.aside.unknown-link`.
    * @throws {Error} what the loader throws.
    */
@@ -228,6 +229,8 @@ export class CacheAside<T> {
             ],
             this._ttl,
           );
+          // The reference of the id: its links, so `forget` drops them with the value.
+          await this._addRef(connection, found, linkKey);
         }
         return value;
       } finally {
@@ -240,12 +243,50 @@ export class CacheAside<T> {
 
   /**
    * Forgets ids after a write of their source succeeded: an update, a delete, an insert or an
-   * upsert alike (`cas.1.4`), since a value and its entry of "not found" share the key. The next
+   * upsert alike (`cas.1.4`), since a value and its entry of "not found" share the key; the links
+   * of each id go with it, through its reference. The next
    * read takes the new state from the loader. An unavailable cache is skipped: its entries end
    * with their TTL.
    */
   async forget(ids: readonly string[]): Promise<void> {
-    await this._delete(ids.map((id) => this._key(id)));
+    if (ids.length === 0) {
+      return;
+    }
+    const connection = cache.get(this._options.cache);
+    const links =
+      this._options.links === undefined
+        ? []
+        : (
+            await Promise.all(ids.map((id) => this._membersOf(connection, this._refKey(id))))
+          ).flat();
+    await this._delete([
+      ...ids.map((id) => this._key(id)),
+      ...(this._options.links === undefined ? [] : ids.map((id) => this._refKey(id))),
+      ...links,
+    ]);
+  }
+
+  /** Adds a link to the reference of its id; an unavailable cache is skipped. */
+  private async _addRef(connection: CacheBase, id: string, linkKey: string): Promise<void> {
+    try {
+      await connection.addToSet(this._refKey(id), [linkKey], this._ttl);
+    } catch (e) {
+      if (!(e instanceof CacheUnavailableError)) {
+        throw e;
+      }
+    }
+  }
+
+  /** The members of a reference; none when the cache is unavailable. */
+  private async _membersOf(connection: CacheBase, key: string): Promise<string[]> {
+    try {
+      return await connection.members(key);
+    } catch (e) {
+      if (e instanceof CacheUnavailableError) {
+        return [];
+      }
+      throw e;
+    }
   }
 
   private async _delete(keys: readonly string[]): Promise<void> {
@@ -261,12 +302,19 @@ export class CacheAside<T> {
     }
   }
 
+  /** The key of a value: `<name>:id:<id>`. */
   private _key(id: string): string {
-    return `${this.name}:${id}`;
+    return `${this.name}:id:${id}`;
   }
 
+  /** The key of a link: `<name>:by-<link>:<key>`, holding the id. */
   private _linkKey(link: string, key: string): string {
     return `${this.name}:by-${link}:${encodeURIComponent(key)}`;
+  }
+
+  /** The key of the reference of an id: `<name>:refs:<id>`, the set of its links. */
+  private _refKey(id: string): string {
+    return `${this.name}:refs:${id}`;
   }
 
   private _linkOf(link: string): CacheAsideLink<T> {
