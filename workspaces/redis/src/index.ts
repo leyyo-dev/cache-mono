@@ -8,6 +8,7 @@ export {
 export { CacheRedis, CacheRedisSetup, type RedisClient, type RedisClusterClient } from './redis.ts';
 export {
   redisSingleServer,
+  type RedisServerKind,
   type RedisSingleServer,
   type SingleServerUser,
 } from './single-server.ts';

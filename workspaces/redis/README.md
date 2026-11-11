@@ -70,15 +70,29 @@ CacheRedis.named('sessions').configure({ url: sessionsUrl, prefix: 'auth' }); //
   A value and its revision (`setIfNewer`, `retire`) live in one key, so those scripts run as one
   command everywhere. A value never starts with `\x01`, the mark of a value with its revision.
 
+## What the server is
+
+A connection set up as one server (neither `.cluster()` nor `.proxy()`) asks its server what it
+is before it opens: a short connection with RESP2, without client info and without reconnecting,
+sends `PING` and `INFO cluster`. A cluster node, or a proxy that refuses `INFO` (an error, or a
+closed connection as Twemproxy does), is the developer error `leyyo.cache.redis.wrong-topology`
+at the start, instead of `MOVED` errors later or a start that hangs (node-redis opens with
+`HELLO` and `CLIENT SETINFO`, which a proxy answers by closing the socket, and reconnects
+forever). A user whose ACL denies `INFO` is not checked. A failure of the network comes out as
+the cache's unavailable error, as before.
+
 ## Drivers that need a single server
 
 The Redis drivers of search, vector, timeseries and pubsub run on one server: their commands do
-not span the shards of a Redis Cluster, and a proxy does not pass them. They check it with
-`redisSingleServer` of this package: a cache connection whose setup says `.cluster()` or
-`.proxy()` is never shared (`assertShareable`), and every connection they open asks the server
-(`verify`: `PING`, then `INFO cluster`). A cluster, or a proxy that refuses `INFO` (an error, or
-a closed connection as Twemproxy does), is the developer error
-`leyyo.cache.redis.not-single-server` at the start. A user whose ACL denies `INFO` is not checked.
+not span the shards of a Redis Cluster, and a proxy does not pass them.
+
+- The connection a driver opens itself is set up with `.singleServer({ area, name })`: the check
+  above then fails with `leyyo.cache.redis.not-single-server`, named after the driver.
+- A cache connection the driver would share is refused when its setup says `.cluster()` or
+  `.proxy()` (`redisSingleServer.assertShareable`); one set up as a single server has been
+  checked by its own open.
+- `redisSingleServer.verify(client, user)` and `kindOf(client)` ask an open client the same
+  questions.
 
 <!-- lists:start -->
 

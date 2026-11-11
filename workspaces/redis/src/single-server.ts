@@ -10,6 +10,9 @@ export interface SingleServerUser {
   readonly name: string;
 }
 
+/** What a Redis server is: one server, a node of a Redis Cluster, or a proxy. */
+export type RedisServerKind = 'single' | 'cluster' | 'proxy';
+
 /**
  * The check of the drivers that run on one Redis server only (the Redis drivers of search, vector,
  * timeseries and pubsub): Redis Query Engine, `TS.MRANGE` and pub/sub do not span the shards of
@@ -31,6 +34,18 @@ export interface RedisSingleServer {
    * @throws {DeveloperError} `leyyo.cache.redis.not-single-server`.
    */
   verify(client: RedisClient, user: SingleServerUser): Promise<void>;
+  /**
+   * What the server of an open client is (`PING`, then `INFO cluster`): a server that answers the
+   * ping and refuses INFO (an error, or a closed connection as Twemproxy does) is a proxy, one
+   * with `cluster_enabled:1` a cluster node. A user whose ACL denies INFO gives `single`. A
+   * failure of the ping is the network's and comes out as it is.
+   */
+  kindOf(client: RedisClient): Promise<RedisServerKind>;
+  /**
+   * The developer error for a driver that needs one server and got a cluster node or a proxy.
+   * @internal
+   */
+  errorOf(user: SingleServerUser, kind: 'cluster' | 'proxy', shared?: string): DeveloperError;
 }
 
 class RedisSingleServerImpl implements RedisSingleServer {
@@ -45,26 +60,35 @@ class RedisSingleServerImpl implements RedisSingleServer {
   }
 
   async verify(client: RedisClient, user: SingleServerUser): Promise<void> {
+    const kind = await this.kindOf(client);
+    if (kind !== 'single') {
+      throw this.errorOf(user, kind);
+    }
+  }
+
+  async kindOf(client: RedisClient): Promise<RedisServerKind> {
     // A failure here is the network's: the server is down, not wrong.
     await client.ping();
     let info: string;
     try {
       info = await client.info('cluster');
     } catch (e) {
-      // A proxy refuses INFO: with an error (Envoy), or by closing the connection (Twemproxy),
-      // which a PING just before tells apart from a lost network.
-      // A user whose ACL denies INFO cannot tell; the server is taken as it is.
+      // A user whose ACL denies INFO cannot tell; the server is taken as one.
       if (e instanceof ErrorReply && e.message.startsWith('NOPERM')) {
-        return;
+        return 'single';
       }
+      // A proxy refuses INFO: with an error (Envoy), or by closing the connection (Twemproxy),
+      // which the PING just before tells apart from a lost network.
       if (e instanceof ErrorReply || e instanceof SocketClosedUnexpectedlyError) {
-        throw this._error(user, 'proxy');
+        return 'proxy';
       }
       throw e;
     }
-    if (/^cluster_enabled:1\s*$/m.test(info)) {
-      throw this._error(user, 'cluster');
-    }
+    return /^cluster_enabled:1\s*$/m.test(info) ? 'cluster' : 'single';
+  }
+
+  errorOf(user: SingleServerUser, kind: 'cluster' | 'proxy', shared?: string): DeveloperError {
+    return this._error(user, kind, shared);
   }
 
   private _error(

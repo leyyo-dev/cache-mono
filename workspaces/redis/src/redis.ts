@@ -16,6 +16,7 @@ import {
   type RedisScripts,
   type TypeMapping,
 } from 'redis';
+import { redisSingleServer, type RedisServerKind, type SingleServerUser } from './single-server.ts';
 import { CacheRedisConfig, type CacheRedisOptions } from './config/redis.config.ts';
 
 /** The keys `SCAN` looks at in one step of `deleteByPrefix`. */
@@ -47,6 +48,7 @@ export class CacheRedisSetup extends CacheSetup<
   RedisClientOptions
 > {
   private _topology: CacheTopology = 'standalone';
+  private _singleServer: SingleServerUser | undefined;
 
   /**
    * The servers are a Redis Cluster: the cluster client of node-redis, the URL as its first node.
@@ -66,6 +68,21 @@ export class CacheRedisSetup extends CacheSetup<
   }
 
   /**
+   * The connection must reach one Redis server: a driver that runs on one server only (search,
+   * vector, timeseries, pubsub) sets it on the connection it opens itself. When the server turns
+   * out to be a cluster node or a proxy, the open fails with
+   * `leyyo.cache.redis.not-single-server`, named after `user`.
+   * @throws {DeveloperError} `leyyo.cache.topology-repeated` with `.cluster()` or `.proxy()`.
+   */
+  singleServer(user: SingleServerUser): this {
+    if (this._topology !== 'standalone' || this._singleServer !== undefined) {
+      throw this._repeated('single-server');
+    }
+    this._singleServer = user;
+    return this;
+  }
+
+  /**
    * The topology set in the setup.
    * @internal
    */
@@ -73,17 +90,30 @@ export class CacheRedisSetup extends CacheSetup<
     return this._topology;
   }
 
+  /**
+   * Who needs the connection to reach one server, given to `.singleServer(...)`.
+   * @internal
+   */
+  get singleServerUser(): SingleServerUser | undefined {
+    return this._singleServer;
+  }
+
   private _set(topology: CacheTopology): this {
-    if (this._topology !== 'standalone') {
-      throw new DeveloperError('leyyo.cache.topology-repeated', 'The topology is set once', {
-        topology: this._topology,
-        given: topology,
-        hint: 'A connection has one topology; .cluster() and .proxy() exclude each other.',
-        fix: 'Keep one of them: CacheRedis.create().configure(...).cluster(), or .proxy().',
-      });
+    if (this._topology !== 'standalone' || this._singleServer !== undefined) {
+      throw this._repeated(topology);
     }
     this._topology = topology;
     return this;
+  }
+
+  private _repeated(given: string): DeveloperError {
+    const current = this._singleServer !== undefined ? 'single-server' : this._topology;
+    return new DeveloperError('leyyo.cache.topology-repeated', 'The topology is set once', {
+      topology: current,
+      given,
+      hint: 'A connection has one topology; .cluster(), .proxy() and .singleServer(...) exclude each other.',
+      fix: 'Keep one of them: CacheRedis.create().configure(...).cluster(), .proxy(), or .singleServer({ area, name }).',
+    });
   }
 }
 
@@ -100,6 +130,7 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
   private readonly _library: RedisClientOptions;
   private _client: RedisClient | undefined;
   private _cluster: RedisClusterClient | undefined;
+  private readonly _singleServer: SingleServerUser | undefined;
   // Lost after it was ready: told once, and once again when it is back.
   private _isLost = false;
 
@@ -107,7 +138,8 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
   static create(name?: string): CacheRedisSetup {
     const setup: CacheRedisSetup = new CacheRedisSetup(
       name,
-      (settings, n, library) => new CacheRedis(n, settings, library, setup.topology),
+      (settings, n, library) =>
+        new CacheRedis(n, settings, library, setup.topology, setup.singleServerUser),
       CacheRedisConfig,
     );
     return setup;
@@ -118,9 +150,11 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
     settings: CacheSettings<CacheRedisOptions, CacheRedisOptions>,
     library: RedisClientOptions | undefined,
     topology: CacheTopology = 'standalone',
+    singleServer?: SingleServerUser,
   ) {
     super('redis', name, settings, library, topology);
     this._library = library ?? {};
+    this._singleServer = singleServer;
   }
 
   /**
@@ -177,6 +211,9 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
       await cluster.connect();
       return;
     }
+    if (this.topology === 'standalone') {
+      await this._probe(url);
+    }
     const client = createClient({
       ...this._library,
       url,
@@ -192,6 +229,53 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
     );
     this._client = client;
     await client.connect();
+  }
+
+  /**
+   * Asks the server what it is before a connection set up as one server opens. node-redis opens
+   * with `HELLO` (RESP3) and `CLIENT SETINFO`; a proxy such as Twemproxy closes the socket on
+   * them and node-redis reconnects forever, so the start would hang instead of failing. The probe
+   * talks RESP2 without client info and does not reconnect, so it reaches a single server, a
+   * cluster node and a proxy alike, once. A failure of the network comes out as it is.
+   * @throws {DeveloperError} `leyyo.cache.redis.not-single-server` with `.singleServer(...)`,
+   * `leyyo.cache.redis.wrong-topology` otherwise, when the server is a cluster node or a proxy.
+   */
+  private async _probe(url: string): Promise<void> {
+    const probe = createClient({
+      ...this._library,
+      url,
+      RESP: 2,
+      disableClientInfo: true,
+      disableOfflineQueue: true,
+      socket: { ...this._library.socket, reconnectStrategy: false },
+    });
+    // Its errors come out of connect and the commands; the events are not needed.
+    probe.on('error', () => undefined);
+    let kind: RedisServerKind;
+    try {
+      await probe.connect();
+      kind = await redisSingleServer.kindOf(probe);
+    } finally {
+      if (probe.isOpen) {
+        probe.destroy();
+      }
+    }
+    if (kind === 'single') {
+      return;
+    }
+    if (this._singleServer !== undefined) {
+      throw redisSingleServer.errorOf(this._singleServer, kind);
+    }
+    throw new DeveloperError(
+      'leyyo.cache.redis.wrong-topology',
+      `The cache connection "${this.name}" is set up as one server, but its server is ${kind === 'cluster' ? 'a Redis Cluster node' : 'a proxy'}`,
+      {
+        cache: this.name,
+        server: kind,
+        hint: 'A connection set up as one server sends commands a cluster answers with MOVED and a proxy does not take, so it would fail later, far from its setup.',
+        fix: `Say what the server is: CacheRedis.create(...).configure(...).${kind}(), or point the connection at a single Redis server.`,
+      },
+    );
   }
 
   /** Closes the connection. */
