@@ -224,7 +224,7 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
     });
     // Its errors come out of connect and the commands; the events are not needed.
     probe.on('error', () => undefined);
-    let kind: 'single' | 'cluster' | 'proxy' = 'single';
+    let kind: 'single' | 'cluster' | 'proxy';
     try {
       await probe.connect();
       await probe.ping();

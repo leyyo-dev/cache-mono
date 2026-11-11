@@ -25,7 +25,7 @@ describe.skipIf(Object.values(servers).some((u) => u === undefined))(
           ends[kind] = 'open';
         } catch (e) {
           assert.ok(e instanceof DeveloperError, String(e));
-          ends[kind] = `${e.code ?? ''}:${String(e.params['server'])}`;
+          ends[kind] = `${e.code}:${String(e.params['server'])}`;
         } finally {
           await live.close();
         }
