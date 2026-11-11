@@ -166,6 +166,9 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
         ? { protocol: 2 as const, enableReadyCheck: false, disableClientInfo: true }
         : {}),
     };
+    if (this.topology === 'standalone') {
+      await this._probe(url, options);
+    }
     const client: Redis | Cluster =
       this.topology === 'cluster' ? this._cluster(url, own) : new Redis(url, own);
     let wasReady = false;
@@ -194,6 +197,67 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
       client.disconnect();
       throw e;
     }
+  }
+
+  /**
+   * Asks the server what it is before a connection set up as one server opens. ioredis opens with
+   * a ready check (`INFO`) and `CLIENT SETINFO`; a proxy such as Twemproxy closes the socket on
+   * them and ioredis reconnects forever, and a cluster node answers the keys of other shards with
+   * `MOVED`. The probe talks RESP2 without the ready check and client info, does not reconnect,
+   * and sends `PING`, then `INFO cluster`: a server that answers the ping and refuses INFO (an
+   * error, or a closed connection) is a proxy, one with `cluster_enabled:1` a cluster node. A user
+   * whose ACL denies INFO is not checked. A failure of the ping is the network's and comes out as
+   * it is.
+   * @throws {DeveloperError} `leyyo.cache.ioredis.wrong-topology` for a cluster node or a proxy.
+   */
+  private async _probe(url: string, options: Omit<RedisOptions, 'replyMapping'>): Promise<void> {
+    const probe = new Redis(url, {
+      ...options,
+      lazyConnect: true,
+      enableOfflineQueue: false,
+      keyPrefix: '',
+      protocol: 2,
+      enableReadyCheck: false,
+      disableClientInfo: true,
+      retryStrategy: () => null,
+      maxRetriesPerRequest: 0,
+    });
+    // Its errors come out of connect and the commands; the events are not needed.
+    probe.on('error', () => undefined);
+    let kind: 'single' | 'cluster' | 'proxy' = 'single';
+    try {
+      await probe.connect();
+      await probe.ping();
+      try {
+        const info = await probe.info('cluster');
+        kind = /^cluster_enabled:1\s*$/m.test(info) ? 'cluster' : 'single';
+      } catch (e) {
+        const name = e instanceof Error ? e.name : '';
+        const message = e instanceof Error ? e.message : '';
+        if (name === 'ReplyError' && message.startsWith('NOPERM')) {
+          kind = 'single';
+        } else if (name === 'ReplyError' || message === 'Connection is closed.') {
+          kind = 'proxy';
+        } else {
+          throw e;
+        }
+      }
+    } finally {
+      probe.disconnect();
+    }
+    if (kind === 'single') {
+      return;
+    }
+    throw new DeveloperError(
+      'leyyo.cache.ioredis.wrong-topology',
+      `The cache connection "${this.name}" is set up as one server, but its server is ${kind === 'cluster' ? 'a Redis Cluster node' : 'a proxy'}`,
+      {
+        cache: this.name,
+        server: kind,
+        hint: 'A connection set up as one server sends commands a cluster answers with MOVED and a proxy does not take, so it would fail later, far from its setup.',
+        fix: `Say what the server is: CacheIoredis.create(...).configure(...).${kind}(), or point the connection at a single Redis server.`,
+      },
+    );
   }
 
   /** Closes the connection. */

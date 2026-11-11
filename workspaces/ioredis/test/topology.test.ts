@@ -1,0 +1,40 @@
+import { strict as assert } from 'node:assert';
+import { describe, expect, it } from 'vitest';
+import { DeveloperError } from '@leyyo/core';
+import { CacheIoredis } from '@leyyo/cache-ioredis';
+
+const servers = {
+  single: process.env['CACHE_IOREDIS_URL'],
+  cluster: process.env['CACHE_IOREDIS_CLUSTER_URL'],
+  proxy: process.env['CACHE_IOREDIS_PROXY_URL'],
+};
+
+// A connection set up as one server finds out at open what its server really is, without hanging
+// on a proxy; against the local my-redis, my-redis-cluster and my-twemproxy when their URLs are set.
+describe.skipIf(Object.values(servers).some((u) => u === undefined))(
+  '[7.1] the server of a connection set up as one server',
+  () => {
+    it('[7.1.1] a single server opens; a cluster node and a proxy are developer errors', async () => {
+      const ends: Record<string, string> = {};
+      for (const [kind, url] of Object.entries(servers)) {
+        const live = CacheIoredis.create(`topology-${kind}`)
+          .configure({ url: url ?? '' })
+          .attach();
+        try {
+          await live.connect();
+          ends[kind] = 'open';
+        } catch (e) {
+          assert.ok(e instanceof DeveloperError, String(e));
+          ends[kind] = `${e.code ?? ''}:${String(e.params['server'])}`;
+        } finally {
+          await live.close();
+        }
+      }
+      expect(ends).toEqual({
+        single: 'open',
+        cluster: 'leyyo.cache.ioredis.wrong-topology:cluster',
+        proxy: 'leyyo.cache.ioredis.wrong-topology:proxy',
+      });
+    });
+  },
+);

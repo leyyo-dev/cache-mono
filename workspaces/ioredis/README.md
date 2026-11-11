@@ -76,6 +76,16 @@ CacheIoredis.create('sessions')
   A value and its revision (`setIfNewer`, `retire`) live in one key, so those scripts run as one
   command everywhere. A value never starts with `\x01`, the mark of a value with its revision.
 
+## What the server is
+
+A connection set up as one server (neither `.cluster()` nor `.proxy()`) asks its server what it
+is before it opens: a short connection with RESP2, without the ready check and client info and
+without reconnecting, sends `PING` and `INFO cluster`. A cluster node, or a proxy that refuses
+`INFO` (an error, or a closed connection as Twemproxy does), is the developer error
+`leyyo.cache.ioredis.wrong-topology` at the start, instead of `MOVED` errors later or a start that
+hangs. A user whose ACL denies `INFO` is not checked; a failure of the network comes out as the
+cache's unavailable error, as before.
+
 <!-- lists:start -->
 
 ## Environment variables
