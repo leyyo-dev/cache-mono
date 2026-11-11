@@ -70,6 +70,16 @@ CacheRedis.named('sessions').configure({ url: sessionsUrl, prefix: 'auth' }); //
   A value and its revision (`setIfNewer`, `retire`) live in one key, so those scripts run as one
   command everywhere. A value never starts with `\x01`, the mark of a value with its revision.
 
+## Drivers that need a single server
+
+The Redis drivers of search, vector, timeseries and pubsub run on one server: their commands do
+not span the shards of a Redis Cluster, and a proxy does not pass them. They check it with
+`redisSingleServer` of this package: a cache connection whose setup says `.cluster()` or
+`.proxy()` is never shared (`assertShareable`), and every connection they open asks the server
+(`verify`: `PING`, then `INFO cluster`). A cluster, or a proxy that refuses `INFO` (an error, or
+a closed connection as Twemproxy does), is the developer error
+`leyyo.cache.redis.not-single-server` at the start. A user whose ACL denies `INFO` is not checked.
+
 <!-- lists:start -->
 
 ## Environment variables
@@ -89,9 +99,10 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                   | Message                                               |
-| ---------------------- | ----------------------------------------------------- |
-| `leyyo.cache.not-open` | The Redis client exists once the connection is opened |
+| Code                                  | Message                                                         |
+| ------------------------------------- | --------------------------------------------------------------- |
+| `leyyo.cache.not-open`                | The Redis client exists once the connection is opened           |
+| `leyyo.cache.redis.not-single-server` | A driver that runs on one Redis server got a cluster or a proxy |
 
 ## Literals
 
