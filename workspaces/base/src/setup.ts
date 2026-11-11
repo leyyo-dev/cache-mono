@@ -1,5 +1,6 @@
 import {
   attachGuard,
+  connections,
   DeveloperError,
   sourceSettings,
   type ConfigClass,
@@ -37,8 +38,8 @@ export interface CacheSetupLeyyo<D extends CacheBase> {
 }
 
 /**
- * The setup of a cache connection: `.configure(...)` (required), `.native(...)` and `.hook(...)`
- * (optional), `.attach()` (optional). Each method but `.hook(...)` is called at most once; a setup
+ * The setup of a cache connection: `.configure(...)` (required), `.native(...)`, `.hook(...)`
+ * and `.optional()` (optional), `.attach()` (optional). Each method but `.hook(...)` is called at most once; a setup
  * is attached once, and one left without `.attach()` is attached at the start. `L` is the type of
  * the library's own options.
  */
@@ -50,6 +51,7 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
   private _native: { readonly value: L } | undefined;
   private _hooks: HookSet<CacheHook> | undefined;
   private _isUsed = false;
+  private _isOptional = false;
   private _leyyo: CacheSetupLeyyo<D> | undefined;
 
   /**
@@ -96,6 +98,20 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
     this._assertOpen();
     this._assertOnce(this._native, 'native');
     this._native = { value: options };
+    return this;
+  }
+
+  /**
+   * Makes the connection optional: the application starts without it. When it cannot open, it is
+   * logged once as down and tried again in the background; its operations fail at once with
+   * `CacheUnavailableError` until it is back. Every connection is required otherwise, caches too.
+   * @throws {DeveloperError} `leyyo.cache.repeated-option`, `leyyo.cache.attached`.
+   */
+  optional(): this {
+    this._assertOpen();
+    this._assertOnce(this._isOptional ? true : undefined, 'optional');
+    this._isOptional = true;
+    connections.markOptional('cache', this._name);
     return this;
   }
 
@@ -183,8 +199,14 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
         `.${method}() can be called once on a cache setup`,
         {
           method,
-          hint: `Each setup method sets one group of settings; a second .${method}(...) would silently replace the first.`,
-          fix: `Pass everything in one .${method}(...) call on the "${this._name}" setup; for a second connection create another setup: CacheRedis.named('other-name').configure(...).`,
+          hint:
+            method === 'optional'
+              ? 'A connection is optional or not; saying it twice is a slip in the setup.'
+              : `Each setup method sets one group of settings; a second .${method}(...) would silently replace the first.`,
+          fix:
+            method === 'optional'
+              ? `Call .optional() once on the "${this._name}" setup.`
+              : `Pass everything in one .${method}(...) call on the "${this._name}" setup; for a second connection create another setup: CacheRedis.named('other-name').configure(...).`,
         },
       );
     }
@@ -198,7 +220,7 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
         {
           name: this._name,
           hint: 'A setup builds its connection once, at .attach() or at the start; changing it afterwards would not reach the connection.',
-          fix: `Call .configure(...), .native(...) and .hook(...) before .attach() on the "${this._name}" setup; for another connection create a new setup: CacheRedis.named('other-name').configure(...).`,
+          fix: `Call .configure(...), .native(...), .hook(...) and .optional() before .attach() on the "${this._name}" setup; for another connection create a new setup: CacheRedis.named('other-name').configure(...).`,
         },
       );
     }

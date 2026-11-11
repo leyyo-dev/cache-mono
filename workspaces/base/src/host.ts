@@ -1,4 +1,12 @@
-import { Injectable, OnBootstrap, OnShutdown, packageGuard } from '@leyyo/core';
+import {
+  connections,
+  Injectable,
+  type Connection,
+  OnBootstrap,
+  OnShutdown,
+  packageGuard,
+} from '@leyyo/core';
+import { CacheUnavailableError } from './errors/cache-unavailable.error.ts';
 import { cacheMetrics } from './metrics.ts';
 import { cache, type CachePoolImpl } from './pool.ts';
 
@@ -17,18 +25,35 @@ const checked = new Set<string>();
 @Injectable()
 export class CacheHost {
   /**
-   * Attaches the setups left without `.attach()`, then opens every attached connection.
+   * Attaches the setups left without `.attach()`, then opens every attached connection; a required
+   * one that fails stops the start, an optional one (`.optional()`) is tried again in the
+   * background.
    */
   @OnBootstrap()
   async connect(): Promise<void> {
     cachePool.verify();
-    await Promise.all(cachePool.list().map((c) => c.connect()));
+    await Promise.all(
+      cachePool.list().map((c) =>
+        connections.open({
+          area: 'cache',
+          name: c.name,
+          open: () => c.connect(),
+          // A client that reconnects on its own counts as open; only an answer tells it is back.
+          probe: async () => {
+            await c.connect();
+            await c.ping();
+          },
+          unavailable: () => new CacheUnavailableError({ cache: c.name, op: 'down' }),
+        }),
+      ),
+    );
     await this._attachInfra();
   }
 
   /** Closes every connection; one that fails to close does not keep the others open. */
   @OnShutdown()
   async close(): Promise<void> {
+    connections.stop('cache');
     await Promise.allSettled(cachePool.list().map((c) => c.close()));
   }
 
@@ -45,9 +70,20 @@ export class CacheHost {
     for (const connection of cachePool.list()) {
       const name = `cache-${connection.name}`;
       if (!checked.has(name)) {
-        infra.health.register({ name, critical: false, check: () => connection.ping() });
+        infra.health.register({
+          name,
+          critical: false,
+          ...this._connectionOf(connection.name),
+          check: () => connection.ping(),
+        });
         checked.add(name);
       }
     }
+  }
+
+  /** The state of a connection for its health check, once it was opened. */
+  private _connectionOf(name: string): { connection?: Connection } {
+    const connection = connections.find('cache', name);
+    return connection === undefined ? {} : { connection };
   }
 }

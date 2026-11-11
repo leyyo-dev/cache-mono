@@ -72,10 +72,27 @@ name is `main` without one.
 | `.configure(value)`  | required, once: the options, or the config (FQN, class or arrow), read at bootstrap |
 | `.native(options)`   | optional, once: the library's own options                                           |
 | `.hook(h, options?)` | optional, repeatable: a hook of this connection only (see "Hooks")                  |
+| `.optional()`        | optional, once: the application starts without it (see "Optional connections")      |
 | `.attach()`          | adds the connection to the pool (`cache.get(name)`); it opens at bootstrap          |
 
 The config of a driver is an on-demand section: an application that gives options sets none of
 its keys. A connection named other than `main` reads `CACHE_{DRIVER}_{NAME}_*`.
+
+## Optional connections
+
+Every connection is required, caches too: one that cannot open at bootstrap stops the start. A
+cache the application can run without says so where it is defined:
+
+```ts
+CacheRedis.configure(CACHE_REDIS_CONFIG).optional();
+```
+
+When it cannot open, it is logged once as down (`connections` of `@leyyo/core`) and tried again
+in the background (it is back once it answers a `ping`); its operations fail at once with
+`CacheUnavailableError` (`op` is the method, e.g. `get`) until it is back, logged once too. An
+operation that fails with `CacheUnavailableError` (a lost connection, a timeout) marks it down the
+same way. Its health check shows `required: false`, and `usedBy` lists the classes that use it
+(the repositories of `@leyyo/entity` tell it).
 
 ## Health and metrics
 

@@ -1,5 +1,6 @@
 import {
   BaseError,
+  connections,
   DeveloperError,
   sourceHookTool,
   sourceSettings,
@@ -692,17 +693,30 @@ export abstract class CacheBase<
     }
   }
 
+  /**
+   * Sends a call to the library: every failure becomes `CacheUnavailableError`. An optional
+   * connection known to be down fails at once (not the ping, which tells whether it is back), and
+   * each result tells `connections` of `@leyyo/core` whether it is up.
+   */
   private async _call<T>(op: string, call: () => Promise<T>): Promise<T> {
+    const connection = connections.find('cache', this.name);
+    if (op !== 'ping') {
+      connection?.assertUp();
+    }
     if (!this.isConnected) {
-      throw new CacheUnavailableError({ cache: this.name, op });
+      const error = new CacheUnavailableError({ cache: this.name, op });
+      connection?.report(error);
+      throw error;
     }
     try {
-      return await call();
+      const result = await call();
+      connection?.report();
+      return result;
     } catch (e) {
-      if (e instanceof BaseError) {
-        throw e;
-      }
-      throw CacheUnavailableError.from(e, { cache: this.name, op });
+      const error =
+        e instanceof BaseError ? e : CacheUnavailableError.from(e, { cache: this.name, op });
+      connection?.report(error);
+      throw error;
     }
   }
 }
