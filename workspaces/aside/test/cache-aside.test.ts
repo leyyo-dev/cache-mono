@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { testTool } from '@leyyo/core/testing';
 import { DeveloperError } from '@leyyo/core';
 import { cache } from '@leyyo/cache';
 import { CacheMemory } from '@leyyo/cache/testing';
@@ -136,14 +137,14 @@ describe('[2.1] reads', () => {
           throw new Error('batch down');
         },
       });
-      const single = products.read('1').catch((e: unknown) => e);
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      const many = products.readMany(['1', '2']).catch((e: unknown) => e);
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      const single = testTool.rejectionOf(products.read('1'));
+      await testTool.settle();
+      const many = testTool.rejectionOf(products.readMany(['1', '2']));
+      await testTool.settle();
       fail(new Error('single down'));
       expect(await many).toBeInstanceOf(Error);
       expect(await single).toBeInstanceOf(Error);
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await testTool.settle(10);
       expect(unhandled).toEqual([]);
     } finally {
       process.off('unhandledRejection', onUnhandled);
@@ -177,11 +178,11 @@ describe('[2.2] writes', () => {
       },
     });
     const old = products.read('1');
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await testTool.settle();
     version = 2;
     await products.forget(['1']);
     const fresh = products.read('1');
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await testTool.settle();
     expect(gates).toHaveLength(2);
     gates.forEach((g) => {
       g();
@@ -189,7 +190,7 @@ describe('[2.2] writes', () => {
     expect((await old)?.version).toBe(1);
     expect((await fresh)?.version).toBe(2);
     const next = products.read('1');
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await testTool.settle();
     gates.slice(2).forEach((g) => {
       g();
     });

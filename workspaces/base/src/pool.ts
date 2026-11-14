@@ -2,6 +2,12 @@ import { DeveloperError, type HookTransport, type HookAddOptions, testResets } f
 import { CACHE_DEFAULT_NAME, type CacheBase } from './base.ts';
 import { cacheHooks, type CacheHook } from './hooks.ts';
 
+/**
+ * The names of the health checks the host registered; a check is registered once per process, and
+ * `$testReset` of the pool forgets them. Internal: not exported from the package.
+ */
+export const healthChecks = new Set<string>();
+
 /** The cache connections of the process, by name. */
 export interface CachePool {
   /**
@@ -60,6 +66,7 @@ export class CachePoolImpl implements CachePool {
     this._connections.clear();
     this._pending.clear();
     cacheHooks.$testReset();
+    healthChecks.clear();
   }
 
   /** Remembers a setup until it is attached. */

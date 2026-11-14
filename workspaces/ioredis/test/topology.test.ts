@@ -1,13 +1,11 @@
 import { strict as assert } from 'node:assert';
 import { describe, expect, it } from 'vitest';
+import { testTool } from '@leyyo/core/testing';
 import { DeveloperError } from '@leyyo/core';
 import { CacheIoredis } from '@leyyo/cache-ioredis';
 
-const servers = {
-  single: process.env['CACHE_IOREDIS_URL'],
-  cluster: process.env['CACHE_IOREDIS_CLUSTER_URL'],
-  proxy: process.env['CACHE_IOREDIS_PROXY_URL'],
-};
+const env = testTool.envOf('CACHE_IOREDIS');
+const servers = { single: env['url'], cluster: env['clusterUrl'], proxy: env['proxyUrl'] };
 
 // A connection set up as one server finds out at open what its server really is, without hanging
 // on a proxy; against the local my-redis, my-redis-cluster and my-twemproxy when their URLs are set.

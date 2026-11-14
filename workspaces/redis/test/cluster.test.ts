@@ -1,10 +1,11 @@
 import { describe } from 'vitest';
+import { testTool } from '@leyyo/core/testing';
 import { cacheSuite } from '@leyyo/cache/testing';
 import { CacheRedis } from '@leyyo/cache-redis';
 
 // Runs the shared suite through a Redis Cluster when CACHE_REDIS_CLUSTER_URL is set (the local my-redis-cluster);
 // skipped otherwise.
-const url = process.env['CACHE_REDIS_CLUSTER_URL'];
+const url = testTool.envOf('CACHE_REDIS')['clusterUrl'];
 
 describe.skipIf(url === undefined)('[5] redis cluster', () => {
   cacheSuite(5, (prefix) =>

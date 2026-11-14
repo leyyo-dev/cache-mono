@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { config, envSource } from '@leyyo/core';
+import { config } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { MetricsService } from '@leyyo/app-infra';
 import { CacheUnavailableError, cache, cacheMetrics } from '@leyyo/cache';
 import { CacheMemory } from '@leyyo/cache/testing';
@@ -12,7 +13,7 @@ afterEach(() => {
 
 describe('[7.1] metrics', () => {
   it('[7.1.1] requests are counted by operation and result, and timed', async () => {
-    config.load({ sources: [envSource({ env: {} })] });
+    config.load({ sources: [testTool.source()] });
     const service = new MetricsService();
     cacheMetrics.attach(service);
     cacheMetrics.attach(service);

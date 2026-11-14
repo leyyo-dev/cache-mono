@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { describe, expect, it } from 'vitest';
+import { testTool } from '@leyyo/core/testing';
 import { DeveloperError } from '@leyyo/core';
 import {
   CacheRedis,
@@ -21,13 +22,9 @@ function client(reply: string | Error, ping?: Error): RedisClient {
 
 /** The developer error `work` fails with. */
 async function failure(work: () => Promise<void> | void): Promise<DeveloperError> {
-  try {
-    await work();
-  } catch (e) {
-    assert.ok(e instanceof DeveloperError);
-    return e;
-  }
-  throw new DeveloperError('test.nothing-thrown');
+  const error = await testTool.rejectionOf(work);
+  assert.ok(error instanceof DeveloperError);
+  return error;
 }
 
 describe('[6.1] single server', () => {
@@ -95,11 +92,8 @@ describe('[6.1] single server', () => {
   });
 });
 
-const servers = {
-  single: process.env['CACHE_REDIS_URL'],
-  cluster: process.env['CACHE_REDIS_CLUSTER_URL'],
-  proxy: process.env['CACHE_REDIS_PROXY_URL'],
-};
+const env = testTool.envOf('CACHE_REDIS');
+const servers = { single: env['url'], cluster: env['clusterUrl'], proxy: env['proxyUrl'] };
 
 // Against the local my-redis, my-redis-cluster and my-twemproxy when their URLs are set. Each is
 // opened as a plain connection (a proxy with .proxy(), which node-redis needs to talk to it), as
@@ -131,15 +125,13 @@ describe.skipIf(Object.values(servers).some((u) => u === undefined))(
 );
 
 describe('[6.3] the server of a cache connection', () => {
-  it('[6.3.1] .singleServer(...) excludes .cluster() and .proxy()', async () => {
+  it('[6.3.1] .singleServer(...) excludes .cluster() and .proxy()', () => {
     const setup = CacheRedis.create('single-only')
       .configure({ url: 'redis://x' })
       .singleServer(user);
-    expect((await failure(() => void setup.cluster())).code).toBe('leyyo.cache.topology-repeated');
+    expect(testTool.codeOf(() => setup.cluster())).toBe('leyyo.cache.topology-repeated');
     const proxied = CacheRedis.create('single-proxied').configure({ url: 'redis://x' }).proxy();
-    expect((await failure(() => void proxied.singleServer(user))).code).toBe(
-      'leyyo.cache.topology-repeated',
-    );
+    expect(testTool.codeOf(() => proxied.singleServer(user))).toBe('leyyo.cache.topology-repeated');
   });
 });
 
@@ -176,7 +168,8 @@ describe.skipIf(Object.values(servers).some((u) => u === undefined))(
         .configure({ url: servers.proxy ?? '' })
         .singleServer(user)
         .attach();
-      const error = await failure(() => live.connect());
+      const error = await testTool.rejectionOf(live.connect());
+      assert.ok(error instanceof DeveloperError);
       expect(error.code).toBe('leyyo.cache.redis.not-single-server');
       expect(error.params).toMatchObject({ area: 'search', connection: 'main', topology: 'proxy' });
       await live.close();

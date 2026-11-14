@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { testTool } from '@leyyo/core/testing';
 import { sourceHookTool } from '@leyyo/core';
 import { cache, type CacheSettings, type SourceOpened } from '@leyyo/cache';
 import {
@@ -35,9 +36,6 @@ class OfflineIoredis extends CacheIoredis {
   }
 }
 
-/** Waits until the hooks' calls, which are not awaited, ran. */
-const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
-
 const KEY = { id: 'k1', secret: 'cache-hook-key' };
 const URL = 'redis://yelmer:Fener77!!@localhost:6379';
 
@@ -51,7 +49,7 @@ describe('[4.1] hooks', () => {
     cache.hook({ opened: (e) => void got.push(e) }, { digestKey: KEY });
     const item = OfflineIoredis.create().configure({ url: URL, prefix: 'app' }).attach();
     await item.connect();
-    await settle();
+    await testTool.settle();
     expect(got[0]).toMatchObject({
       area: 'cache',
       tech: 'ioredis',

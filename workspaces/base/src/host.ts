@@ -8,13 +8,10 @@ import {
 } from '@leyyo/core';
 import { CacheUnavailableError } from './errors/cache-unavailable.error.ts';
 import { cacheMetrics } from './metrics.ts';
-import { cache, type CachePoolImpl } from './pool.ts';
+import { healthChecks, cache, type CachePoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const cachePool = cache as CachePoolImpl;
-
-// Names of the health checks registered so far; a check is registered once per process.
-const checked = new Set<string>();
 
 /**
  * Puts the cache connections into the lifecycle: they open at bootstrap and close at shutdown.
@@ -69,14 +66,14 @@ export class CacheHost {
     cacheMetrics.attach(infra.metrics);
     for (const connection of cachePool.list()) {
       const name = `cache-${connection.name}`;
-      if (!checked.has(name)) {
+      if (!healthChecks.has(name)) {
         infra.health.register({
           name,
           critical: false,
           ...this._connectionOf(connection.name),
           check: () => connection.ping(),
         });
-        checked.add(name);
+        healthChecks.add(name);
       }
     }
   }

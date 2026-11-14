@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { testTool } from '@leyyo/core/testing';
 import { config, DeveloperError, envSource } from '@leyyo/core';
 import { cacheSuite } from '@leyyo/cache/testing';
 import { CacheMemcached, CacheMemcachedConfig } from '@leyyo/cache-memcached';
 
 // Runs against a real server when CACHE_MEMCACHED_SERVER is set (e.g. the local docker server); skipped
 // otherwise.
-const isSet = process.env['CACHE_MEMCACHED_SERVER'] !== undefined;
+const isSet = testTool.envOf('CACHE_MEMCACHED')['server'] !== undefined;
 
 /** The options of the connection: its config, read from the environment, with the prefix. */
 const optionsOf = (prefix: string) => ({ server: config.get(CacheMemcachedConfig).server, prefix });

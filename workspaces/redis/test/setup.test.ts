@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { config, ConfigLoadError, DeveloperError, envSource } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
+import { config, ConfigLoadError, DeveloperError } from '@leyyo/core';
 import { cache } from '@leyyo/cache';
 import { CACHE_REDIS_CONFIG, CacheRedis } from '@leyyo/cache-redis';
 
@@ -18,7 +19,7 @@ describe('[3.1] setup without a server', () => {
   });
 
   it('[3.1.2] connecting with its config but without CACHE_REDIS_URL is a config error', async () => {
-    config.load({ sources: [envSource({ env: {} })] });
+    config.load({ sources: [testTool.source()] });
     const redis = CacheRedis.create().configure(CACHE_REDIS_CONFIG).attach();
     await expect(redis.connect()).rejects.toThrow(ConfigLoadError);
   });

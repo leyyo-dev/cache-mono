@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { config, ConfigLoadError, DeveloperError, envSource } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
+import { config, ConfigLoadError, DeveloperError } from '@leyyo/core';
 import { cache } from '@leyyo/cache';
 import { CACHE_MEMCACHED_CONFIG, CacheMemcached } from '@leyyo/cache-memcached';
 
@@ -18,7 +19,7 @@ describe('[3.1] setup without a server', () => {
   });
 
   it('[3.1.2] connecting with its config but without CACHE_MEMCACHED_SERVER is a config error', async () => {
-    config.load({ sources: [envSource({ env: {} })] });
+    config.load({ sources: [testTool.source()] });
     const mc = CacheMemcached.create().configure(CACHE_MEMCACHED_CONFIG).attach();
     await expect(mc.connect()).rejects.toThrow(ConfigLoadError);
   });
