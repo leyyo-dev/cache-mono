@@ -1,4 +1,5 @@
 import './guard.ts';
+import './literals.ts';
 
 export {
   CACHE_DEFAULT_NAME,
@@ -21,4 +22,9 @@ export {
   type MetricFactory,
 } from './metrics.ts';
 export { cache, type CachePool } from './pool.ts';
-export { CacheSetup, type CacheFactory, type CacheSetupLeyyo } from './setup.ts';
+export {
+  CacheSetup,
+  CacheTopologySetup,
+  type CacheFactory,
+  type CacheSetupLeyyo,
+} from './setup.ts';

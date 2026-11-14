@@ -1,5 +1,3 @@
-import { defineLiteral } from '@leyyo/core';
-
 // samet-define:literal
 const ITEMS = ['standalone', 'cluster', 'proxy'] as const;
 /**
@@ -10,5 +8,3 @@ const ITEMS = ['standalone', 'cluster', 'proxy'] as const;
 export type CacheTopology = (typeof ITEMS)[number];
 /** Every topology of a cache. */
 export const CacheTopologyItems: readonly [CacheTopology, ...CacheTopology[]] = ITEMS;
-
-defineLiteral([...CacheTopologyItems], 'leyyo.cache.CacheTopology');

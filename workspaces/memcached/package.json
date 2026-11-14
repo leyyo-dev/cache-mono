@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cache-memcached",
-  "version": "4.1.41",
+  "version": "4.1.42",
   "description": "The Memcached driver of the Leyyo cache: a named Memcached connection through memcache-client",
   "keywords": [
     "leyyo",
@@ -55,11 +55,11 @@
   },
   "peerDependencies": {
     "@leyyo/cache": "^4.1.0",
-    "@leyyo/core": "^4.1.190"
+    "@leyyo/core": "^4.1.220"
   },
   "devDependencies": {
     "@leyyo/cache": "*",
-    "@leyyo/core": "^4.1.190"
+    "@leyyo/core": "^4.1.220"
   },
   "dependencies": {
     "memcache-client": "^1.0.5",

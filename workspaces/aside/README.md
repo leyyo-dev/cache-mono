@@ -69,11 +69,17 @@ await products.forget(['42']);
 
 - A read takes the cache first, then its entry of "not found", then the loader, and keeps what
   the loader answered: the value for `ttlSeconds`, "not found" for `missingTtlSeconds`, so a
-  missing id never reaches the source again and again. Values are kept as JSON.
+  missing id never reaches the source again and again. Values are kept as tagged JSON
+  (`cacheAsideCodec`): a `Date` and a `bigint` come back as they were. `serialize` / `deserialize`
+  of the options replace it; their text never starts with `!`, the mark of "not found".
 - Reads of one id at the same time in the process call the loader once and share its answer and
   its error. `readMany` asks the cache once and calls `loadMany` once for the rest.
 - `forget` is the invalidation of every write (update, delete, insert, upsert): a value and its
-  entry of "not found" share the key. It is by id only.
+  entry of "not found" share the key. It is by id only. It retires the key with the time of the
+  call (`retire`), and every load writes with the time it started (`setIfNewer`), so a load that
+  began before the write never puts the old value back; a read after `forget` starts its own load
+  instead of joining the one that runs. A cache that is down when `forget` runs is logged as a
+  warning; its entries end with their TTL.
 - Two kinds of keys serve the links: a link (`product:#code:ABC => <prefix>:product:@:{42}`, the
   full key of the value, one per secondary key)
   and the reference of the id (`product:$:{42} => [its links]`). `forget` by id reads the
@@ -92,9 +98,10 @@ await products.forget(['42']);
 
 ## Developer errors
 
-| Key                              | When                                              |
-| -------------------------------- | ------------------------------------------------- |
-| `leyyo.cache.aside.invalid-name` | the name or a link name is not kebab-case         |
-| `leyyo.cache.aside.invalid-ttl`  | a TTL is not a whole number of seconds, 1 or more |
-| `leyyo.cache.aside.no-id-of`     | links are given without `idOf`                    |
-| `leyyo.cache.aside.unknown-link` | `readBy` names a link not given                   |
+| Key                                | When                                              |
+| ---------------------------------- | ------------------------------------------------- |
+| `leyyo.cache.aside.invalid-name`   | the name or a link name is not kebab-case         |
+| `leyyo.cache.aside.invalid-ttl`    | a TTL is not a whole number of seconds, 1 or more |
+| `leyyo.cache.aside.no-id-of`       | links are given without `idOf`                    |
+| `leyyo.cache.aside.unknown-link`   | `readBy` names a link not given                   |
+| `leyyo.cache.aside.reserved-value` | `serialize` returned a text starting with `!`     |

@@ -2,6 +2,7 @@ import {
   BaseError,
   connections,
   DeveloperError,
+  logger,
   sourceHookTool,
   sourceSettings,
   systemInfo,
@@ -30,6 +31,8 @@ function refOf(target: string): string | undefined {
 
 /** The name of a connection created without one. */
 export const CACHE_DEFAULT_NAME = 'main';
+
+const log = logger.named('leyyo.cache');
 
 /**
  * Where a connection takes its settings from, given by its setup: the options themselves, or the
@@ -185,6 +188,18 @@ export abstract class CacheBase<
    */
   protected toOptions(values: C): O {
     return values as unknown as O;
+  }
+
+  /**
+   * Warns that the options of `.native(...)` named in `owned` are ignored: Leyyo sets them itself.
+   * @param native the options given to `.native(...)`.
+   */
+  protected warnOwned(native: object, owned: readonly string[]): void {
+    const given = native as Readonly<Record<string, unknown>>;
+    const ignored = owned.filter((k) => given[k] !== undefined);
+    if (ignored.length > 0) {
+      log.warn('options of .native(...) owned by leyyo are ignored', { cache: this.name, ignored });
+    }
   }
 
   private _prefixOf(options: O): string {

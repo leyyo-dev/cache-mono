@@ -10,6 +10,7 @@ import {
   type TransportHookOptions,
 } from '@leyyo/core';
 import type { CacheHook } from './hooks.ts';
+import type { CacheTopology } from './cache-topology.ts';
 import { CACHE_DEFAULT_NAME, type CacheBase, type CacheSettings } from './base.ts';
 import { cache, type CachePoolImpl } from './pool.ts';
 
@@ -224,5 +225,57 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
         },
       );
     }
+  }
+}
+
+/**
+ * The setup of a cache whose servers may stand in more than one way (`CacheTopology`):
+ * `.cluster()` or `.proxy()`, once; `standalone` without them.
+ */
+export class CacheTopologySetup<
+  D extends CacheBase,
+  O extends object,
+  C extends object = O,
+  L = never,
+> extends CacheSetup<D, O, C, L> {
+  private _topology: CacheTopology = 'standalone';
+
+  /**
+   * The servers are a Redis Cluster: the cluster client of the driver's library, the URL as its
+   * first node.
+   * @throws {DeveloperError} `leyyo.cache.topology-repeated` when the topology is set already.
+   */
+  cluster(): this {
+    return this._setTopology('cluster');
+  }
+
+  /**
+   * The servers stand behind a proxy that shares the keys among them (Twemproxy): never `MULTI`,
+   * and a command of several keys takes steps.
+   * @throws {DeveloperError} `leyyo.cache.topology-repeated` when the topology is set already.
+   */
+  proxy(): this {
+    return this._setTopology('proxy');
+  }
+
+  /**
+   * The topology set in the setup.
+   * @internal
+   */
+  get topology(): CacheTopology {
+    return this._topology;
+  }
+
+  private _setTopology(topology: CacheTopology): this {
+    if (this._topology !== 'standalone') {
+      throw new DeveloperError('leyyo.cache.topology-repeated', 'The topology is set once', {
+        topology: this._topology,
+        given: topology,
+        hint: 'A connection has one topology; .cluster() and .proxy() exclude each other.',
+        fix: 'Keep one of them: .configure(...).cluster(), or .configure(...).proxy().',
+      });
+    }
+    this._topology = topology;
+    return this;
   }
 }

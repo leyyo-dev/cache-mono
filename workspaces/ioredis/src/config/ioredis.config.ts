@@ -1,4 +1,4 @@
-import { Config, Field, Secret } from '@leyyo/core';
+import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import type { CacheOptions } from '@leyyo/cache';
 
 /** The FQN of `CacheIoredisConfig`, its token in `.configure(...)`. */
@@ -18,7 +18,7 @@ export interface CacheIoredisOptions extends CacheOptions {
 @Config(CACHE_IOREDIS_CONFIG, { prefix: 'CACHE_IOREDIS', onDemand: true })
 export class CacheIoredisConfig implements CacheIoredisOptions {
   /** `CACHE_IOREDIS_URL`: `redis://user:password@host:6379/0`. */
-  @Field('text') @Secret() url!: string;
+  @Field('text') @Secret() @Sealed() url!: string;
   /** `CACHE_IOREDIS_PREFIX`: the prefix of every key; the service name when missing. */
-  @Field('text | undefined') prefix: string | undefined;
+  @Field('text | undefined') @Sealed() prefix: string | undefined;
 }

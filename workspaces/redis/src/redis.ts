@@ -1,7 +1,7 @@
 import { DeveloperError, logger } from '@leyyo/core';
 import {
   CacheBase,
-  CacheSetup,
+  CacheTopologySetup,
   cacheRedisKit,
   type CacheSettings,
   type CacheTopology,
@@ -41,21 +41,21 @@ export type RedisClusterClient = RedisClusterType<
  * The setup of `CacheRedis`: `.configure(...)`, `.native(...)` with the options of node-redis's
  * `createClient` (Leyyo sets `url` from the options and `disableOfflineQueue`), `.attach()`.
  */
-export class CacheRedisSetup extends CacheSetup<
+export class CacheRedisSetup extends CacheTopologySetup<
   CacheRedis,
   CacheRedisOptions,
   CacheRedisOptions,
   RedisClientOptions
 > {
-  private _topology: CacheTopology = 'standalone';
   private _singleServer: SingleServerUser | undefined;
 
   /**
    * The servers are a Redis Cluster: the cluster client of node-redis, the URL as its first node.
    * @throws {DeveloperError} `leyyo.cache.topology-repeated` when the topology is set already.
    */
-  cluster(): this {
-    return this._set('cluster');
+  override cluster(): this {
+    this._assertNotSingle('cluster');
+    return super.cluster();
   }
 
   /**
@@ -63,8 +63,9 @@ export class CacheRedisSetup extends CacheSetup<
    * and a command of several keys takes steps.
    * @throws {DeveloperError} `leyyo.cache.topology-repeated` when the topology is set already.
    */
-  proxy(): this {
-    return this._set('proxy');
+  override proxy(): this {
+    this._assertNotSingle('proxy');
+    return super.proxy();
   }
 
   /**
@@ -75,19 +76,12 @@ export class CacheRedisSetup extends CacheSetup<
    * @throws {DeveloperError} `leyyo.cache.topology-repeated` with `.cluster()` or `.proxy()`.
    */
   singleServer(user: SingleServerUser): this {
-    if (this._topology !== 'standalone' || this._singleServer !== undefined) {
-      throw this._repeated('single-server');
+    if (this.topology !== 'standalone') {
+      throw this._repeated(this.topology);
     }
+    this._assertNotSingle('single-server');
     this._singleServer = user;
     return this;
-  }
-
-  /**
-   * The topology set in the setup.
-   * @internal
-   */
-  get topology(): CacheTopology {
-    return this._topology;
   }
 
   /**
@@ -98,16 +92,13 @@ export class CacheRedisSetup extends CacheSetup<
     return this._singleServer;
   }
 
-  private _set(topology: CacheTopology): this {
-    if (this._topology !== 'standalone' || this._singleServer !== undefined) {
-      throw this._repeated(topology);
+  private _assertNotSingle(given: string): void {
+    if (this._singleServer !== undefined) {
+      throw this._repeated('single-server', given);
     }
-    this._topology = topology;
-    return this;
   }
 
-  private _repeated(given: string): DeveloperError {
-    const current = this._singleServer !== undefined ? 'single-server' : this._topology;
+  private _repeated(current: string, given = 'single-server'): DeveloperError {
     return new DeveloperError('leyyo.cache.topology-repeated', 'The topology is set once', {
       topology: current,
       given,
@@ -191,9 +182,7 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
       return;
     }
     const { url } = this.resolved();
-    if (this._library.url !== undefined) {
-      log.warn('url of .native(...) is overridden by the options', { cache: this.name });
-    }
+    this.warnOwned(this._library, ['url']);
     if (this.topology === 'cluster') {
       // The URL of the options is the first node; every node takes the rest.
       const defaults: RedisClientOptions = { ...this._library };
@@ -352,9 +341,7 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
     });
   }
 
-  /**
-   *
-   */
+  /** The driver can find keys by a pattern (`SCAN`). */
   protected override readonly hasScan = true;
 
   protected override async removeMatching(pattern: string): Promise<number> {

@@ -1,4 +1,9 @@
 {
+  "leyyo.cache.CacheTopology": {
+    "standalone": "Standalone",
+    "cluster": "Cluster",
+    "proxy": "Behind a proxy"
+  },
   "leyyo.cache.error": {
     "CacheUnavailableError": "Cache {{cache}} is unavailable ({{op}})"
   }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { config, ConfigLoadError, DeveloperError } from '@leyyo/core';
+import { config, ConfigLoadError, DeveloperError, envSource } from '@leyyo/core';
 import { cache } from '@leyyo/cache';
 import { CACHE_IOREDIS_CONFIG, CacheIoredis } from '@leyyo/cache-ioredis';
 
@@ -18,7 +18,7 @@ describe('[3.1] setup without a server', () => {
   });
 
   it('[3.1.2] connecting with its config but without CACHE_IOREDIS_URL is a config error', async () => {
-    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    config.load({ sources: [envSource({ env: {} })] });
     const redis = CacheIoredis.create().configure(CACHE_IOREDIS_CONFIG).attach();
     await expect(redis.connect()).rejects.toThrow(ConfigLoadError);
   });
@@ -38,5 +38,14 @@ describe('[3.1] setup without a server', () => {
     await expect(redis.connect()).rejects.toThrow();
     expect(redis.isConnected).toBe(false);
     expect(() => redis.native).toThrow(DeveloperError);
+  });
+
+  it('[3.1.5] .cluster() and .proxy() set the topology once', () => {
+    const setup = CacheIoredis.create('topology').configure({ url: 'redis://127.0.0.1:1' }).proxy();
+    expect(setup.topology).toBe('proxy');
+    expect(() => setup.cluster()).toThrow(
+      expect.objectContaining({ code: 'leyyo.cache.topology-repeated' }) as DeveloperError,
+    );
+    expect(setup.attach().topology).toBe('proxy');
   });
 });

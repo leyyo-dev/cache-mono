@@ -1,4 +1,4 @@
-import { Config, Field } from '@leyyo/core';
+import { Config, Field, Sealed } from '@leyyo/core';
 import type { CacheOptions } from '@leyyo/cache';
 
 /** The FQN of `CacheMemcachedConfig`, its token in `.configure(...)`. */
@@ -18,7 +18,7 @@ export interface CacheMemcachedOptions extends CacheOptions {
 @Config(CACHE_MEMCACHED_CONFIG, { prefix: 'CACHE_MEMCACHED', onDemand: true })
 export class CacheMemcachedConfig implements CacheMemcachedOptions {
   /** `CACHE_MEMCACHED_SERVER`: `host:port`. */
-  @Field('text') server!: string;
+  @Field('text') @Sealed() server!: string;
   /** `CACHE_MEMCACHED_PREFIX`: the prefix of every key; the service name when missing. */
-  @Field('text | undefined') prefix: string | undefined;
+  @Field('text | undefined') @Sealed() prefix: string | undefined;
 }

@@ -1,7 +1,7 @@
 import { DeveloperError, logger } from '@leyyo/core';
 import {
   CacheBase,
-  CacheSetup,
+  CacheTopologySetup,
   cacheRedisKit,
   type CacheSettings,
   type CacheTopology,
@@ -17,52 +17,12 @@ const SCAN_COUNT = 500;
  * (Leyyo sets `lazyConnect`, `enableOfflineQueue` and `keyPrefix`; given ones are ignored with a
  * warning), `.attach()`.
  */
-export class CacheIoredisSetup extends CacheSetup<
+export class CacheIoredisSetup extends CacheTopologySetup<
   CacheIoredis,
   CacheIoredisOptions,
   CacheIoredisOptions,
   RedisOptions
-> {
-  private _topology: CacheTopology = 'standalone';
-
-  /**
-   * The servers are a Redis Cluster: the cluster client of ioredis, the URL as its first node.
-   * @throws {DeveloperError} `leyyo.cache.topology-repeated` when the topology is set already.
-   */
-  cluster(): this {
-    return this._set('cluster');
-  }
-
-  /**
-   * The servers stand behind a proxy that shares the keys among them (Twemproxy): never `MULTI`,
-   * and a command of several keys takes steps.
-   * @throws {DeveloperError} `leyyo.cache.topology-repeated` when the topology is set already.
-   */
-  proxy(): this {
-    return this._set('proxy');
-  }
-
-  /**
-   * The topology set in the setup.
-   * @internal
-   */
-  get topology(): CacheTopology {
-    return this._topology;
-  }
-
-  private _set(topology: CacheTopology): this {
-    if (this._topology !== 'standalone') {
-      throw new DeveloperError('leyyo.cache.topology-repeated', 'The topology is set once', {
-        topology: this._topology,
-        given: topology,
-        hint: 'A connection has one topology; .cluster() and .proxy() exclude each other.',
-        fix: 'Keep one of them: CacheIoredis.create().configure(...).cluster(), or .proxy().',
-      });
-    }
-    this._topology = topology;
-    return this;
-  }
-}
+> {}
 
 // Options Leyyo owns: the prefix comes from `.cache(...)`, the connection opens with the lifecycle
 // and commands fail at once while it is down.
@@ -133,9 +93,7 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
     return this._client;
   }
 
-  /**
-   *
-   */
+  /** Whether the connection is open and ready. */
   get isConnected(): boolean {
     return this._client?.status === 'ready';
   }
@@ -151,10 +109,7 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
     const { url } = this.resolved();
     // ioredis types `replyMapping` without `undefined`, so it is passed only when given.
     const { replyMapping, ...options } = this._library;
-    const ignored = OWNED.filter((k) => options[k] !== undefined);
-    if (ignored.length > 0) {
-      log.warn('ioredis options owned by leyyo are ignored', { cache: this.name, ignored });
-    }
+    this.warnOwned(options, OWNED);
     const own = {
       ...options,
       ...(replyMapping === undefined ? {} : { replyMapping }),
@@ -332,9 +287,7 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
     await this.native.eval(cacheRedisKit.retire, 1, key, String(revision), String(ttlSeconds));
   }
 
-  /**
-   *
-   */
+  /** The driver can find keys by a pattern (`SCAN`). */
   protected override readonly hasScan = true;
 
   protected override async removeMatching(pattern: string): Promise<number> {

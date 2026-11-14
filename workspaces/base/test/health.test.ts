@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { config, connections } from '@leyyo/core';
+import { config, connections, envSource } from '@leyyo/core';
 import '@leyyo/app-infra';
 import { health } from '@leyyo/app-infra';
 import { CacheHost, CacheSetup, CacheUnavailableError, cache } from '@leyyo/cache';
@@ -35,7 +35,7 @@ afterEach(() => {
 
 describe('[6.1] health checks', () => {
   it('[6.1.1] every connection gets a non-critical check once @leyyo/app-infra is loaded', async () => {
-    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    config.load({ sources: [envSource({ env: {} })] });
     const main = CacheMemory.create('main').configure({}).attach();
     const host = new CacheHost();
     await host.connect();
@@ -49,7 +49,7 @@ describe('[6.1] health checks', () => {
 
   it('[6.1.2] an optional cache that cannot open lets the start go on, fails fast and comes back', async () => {
     vi.useFakeTimers();
-    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    config.load({ sources: [envSource({ env: {} })] });
     const sessions = FlakyMemory.flaky('sessions').configure({}).optional().attach();
     sessions.failOpen = true;
     const host = new CacheHost();
@@ -68,14 +68,14 @@ describe('[6.1] health checks', () => {
   });
 
   it('[6.1.3] a required cache that cannot open stops the start', async () => {
-    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    config.load({ sources: [envSource({ env: {} })] });
     const main = FlakyMemory.flaky('main').configure({}).attach();
     main.failOpen = true;
     await expect(new CacheHost().connect()).rejects.toBeInstanceOf(CacheUnavailableError);
   });
 
   it('[6.1.4] the users of a cache show in its health check', async () => {
-    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    config.load({ sources: [envSource({ env: {} })] });
     CacheMemory.create('orders').configure({}).attach();
     const host = new CacheHost();
     await host.connect();

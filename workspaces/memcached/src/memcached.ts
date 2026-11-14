@@ -1,4 +1,4 @@
-import { DeveloperError, logger } from '@leyyo/core';
+import { DeveloperError } from '@leyyo/core';
 import { CacheBase, CacheSetup, CacheUnavailableError, type CacheSettings } from '@leyyo/cache';
 import {
   MemcacheClient,
@@ -43,8 +43,6 @@ const INVALID_KEY = /[\s\p{Cc}]/u;
 const MAX_ATTEMPTS = 16;
 // Replies memcache-client turns into errors; the driver expects them while checking and setting.
 const MISSES = new Set(['NOT_STORED', 'EXISTS', 'NOT_FOUND']);
-
-const log = logger.named('leyyo.cache.memcached');
 
 /**
  * A cache connection to Memcached through memcache-client:
@@ -97,9 +95,7 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
     return this._client;
   }
 
-  /**
-   *
-   */
+  /** Whether the client is open. */
   get isConnected(): boolean {
     return this._client !== undefined;
   }
@@ -113,12 +109,7 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
       return;
     }
     const { server } = this.resolved();
-    if (this._library.ignoreNotStored !== undefined) {
-      log.warn('memcache-client options owned by leyyo are ignored', {
-        cache: this.name,
-        ignored: ['ignoreNotStored'],
-      });
-    }
+    this.warnOwned(this._library, ['ignoreNotStored']);
     const client = new MemcacheClient({ ...this._library, server, ignoreNotStored: false });
     try {
       await client.version();

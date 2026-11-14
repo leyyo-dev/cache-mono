@@ -115,6 +115,40 @@ describe('[2.1] reads', () => {
     await products.forget(['1']);
     expect(s.loads).toEqual(['1', '1']);
   });
+
+  it('[2.1.5] a failing loadMany leaves no joined load unhandled', async () => {
+    await open();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (e: unknown): void => {
+      unhandled.push(e);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      let fail: (e: Error) => void = () => undefined;
+      const products = new CacheAside<Product>({
+        name: 'product',
+        load: () =>
+          new Promise<Product | undefined>((_resolve, reject) => {
+            fail = reject;
+          }),
+        loadMany: async () => {
+          await Promise.resolve();
+          throw new Error('batch down');
+        },
+      });
+      const single = products.read('1').catch((e: unknown) => e);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const many = products.readMany(['1', '2']).catch((e: unknown) => e);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      fail(new Error('single down'));
+      expect(await many).toBeInstanceOf(Error);
+      expect(await single).toBeInstanceOf(Error);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
 });
 
 describe('[2.2] writes', () => {
@@ -128,6 +162,67 @@ describe('[2.2] writes', () => {
     await products.read('1');
     await products.read('9');
     expect(s.loads).toEqual(['1', '9', '1', '9']);
+  });
+
+  it('[2.2.2] a forget during a load keeps the old value out, and later reads do not join that load', async () => {
+    await open();
+    let version = 1;
+    const gates: (() => void)[] = [];
+    const products = new CacheAside<{ id: string; version: number }>({
+      name: 'versioned',
+      load: async (id) => {
+        const seen = version;
+        await new Promise<void>((resolve) => gates.push(resolve));
+        return { id, version: seen };
+      },
+    });
+    const old = products.read('1');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    version = 2;
+    await products.forget(['1']);
+    const fresh = products.read('1');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(gates).toHaveLength(2);
+    gates.forEach((g) => {
+      g();
+    });
+    expect((await old)?.version).toBe(1);
+    expect((await fresh)?.version).toBe(2);
+    const next = products.read('1');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    gates.slice(2).forEach((g) => {
+      g();
+    });
+    expect((await next)?.version).toBe(2);
+  });
+
+  it('[2.2.3] values keep Date and bigint by default, and serialize / deserialize replace the codec', async () => {
+    const memory = await open();
+    const at = new Date('2026-01-02T03:04:05.000Z');
+    const rows = new CacheAside<{ at: Date; amount: bigint; list: Date[] }>({
+      name: 'row',
+      load: () => Promise.resolve({ at, amount: 12345678901234567890n, list: [at] }),
+    });
+    await rows.read('1');
+    const cached = await rows.read('1');
+    expect(cached?.at).toEqual(at);
+    expect(cached?.amount).toBe(12345678901234567890n);
+    expect(cached?.list[0]).toEqual(at);
+    const upper = new CacheAside<string>({
+      name: 'upper',
+      load: () => Promise.resolve('abc'),
+      serialize: (v) => `"${v.toUpperCase()}"`,
+      deserialize: (t) => JSON.parse(t) as string,
+    });
+    await upper.read('1');
+    expect(await memory.get('upper:@:{1}')).toBe('"ABC"');
+    expect(await upper.read('1')).toBe('ABC');
+    const bang = new CacheAside<string>({
+      name: 'bang',
+      load: () => Promise.resolve('x'),
+      serialize: () => '!x',
+    });
+    await expect(bang.read('1')).rejects.toThrow(DeveloperError);
   });
 });
 

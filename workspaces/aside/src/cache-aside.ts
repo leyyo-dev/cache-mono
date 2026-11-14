@@ -1,4 +1,4 @@
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, logger } from '@leyyo/core';
 import { cache, CacheUnavailableError, type CacheBase } from '@leyyo/cache';
 
 /** What a cache-aside is made of: where it keeps its values, how it loads them, how long. */
@@ -28,7 +28,69 @@ export interface CacheAsideOptions<T> {
   readonly ttlSeconds?: number;
   /** How long "not found" stays; 300 (5 minutes) by default. */
   readonly missingTtlSeconds?: number;
+  /**
+   * Turns a value into the text kept in the cache; tagged JSON by default, which keeps `Date` and
+   * `bigint` (`cacheAsideCodec.serialize`). The text never starts with `!` (the mark of "not
+   * found") or `\x01`.
+   */
+  readonly serialize?: (value: T) => string;
+  /** Turns the kept text back into a value; the reverse of `serialize`. */
+  readonly deserialize?: (text: string) => T;
 }
+
+/** The tag of a `Date` in the default codec: `{ "$leyyo:date": "<ISO time>" }`. */
+const DATE_TAG = '$leyyo:date';
+/** The tag of a `bigint` in the default codec: `{ "$leyyo:bigint": "<digits>" }`. */
+const BIGINT_TAG = '$leyyo:bigint';
+
+/**
+ * The default codec of a cache-aside: JSON in which a `Date` is `{ "$leyyo:date": iso }` and a
+ * `bigint` is `{ "$leyyo:bigint": "123" }`, so both come back as they went in. An object with
+ * exactly one of these keys is read back as that type.
+ */
+export interface CacheAsideCodec {
+  /** The tagged JSON of a value. */
+  serialize(value: unknown): string;
+  /** The value of a tagged JSON text. */
+  deserialize(text: string): unknown;
+}
+
+class CacheAsideCodecImpl implements CacheAsideCodec {
+  serialize(value: unknown): string {
+    return JSON.stringify(value, function (this: Record<string, unknown>, key, v: unknown) {
+      // `Date.prototype.toJSON` ran already: the holder still has the Date itself.
+      const raw = this[key];
+      if (raw instanceof Date) {
+        return { [DATE_TAG]: raw.toISOString() };
+      }
+      if (typeof v === 'bigint') {
+        return { [BIGINT_TAG]: v.toString() };
+      }
+      return v;
+    });
+  }
+
+  deserialize(text: string): unknown {
+    return JSON.parse(text, (_key, v: unknown) => {
+      if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
+        const entries = Object.entries(v);
+        const [tag, tagged] = entries.length === 1 ? (entries[0] ?? []) : [];
+        if (tag === DATE_TAG && typeof tagged === 'string') {
+          return new Date(tagged);
+        }
+        if (tag === BIGINT_TAG && typeof tagged === 'string') {
+          return BigInt(tagged);
+        }
+      }
+      return v;
+    });
+  }
+}
+
+/** The default codec of a cache-aside (tagged JSON keeping `Date` and `bigint`). */
+export const cacheAsideCodec: CacheAsideCodec = new CacheAsideCodecImpl();
+
+const log = logger.named('leyyo.cache.aside');
 
 /** A secondary key of a cache-aside. */
 export interface CacheAsideLink<T> {
@@ -48,7 +110,8 @@ const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
  * Cache-aside with negative entries (the `cas` rule) for one kind of value: a read takes the
  * cache first, then its entry of "not found", then the loader, and keeps what the loader
  * answered, a missing value too, so a missing id never reaches the source again and again.
- * Values are kept as JSON.
+ * Values are kept as tagged JSON (`cacheAsideCodec`: `Date` and `bigint` come back as they were),
+ * or with the `serialize` / `deserialize` of the options.
  *
  * ```ts
  * const rates = new CacheAside<FxRate>({
@@ -174,19 +237,27 @@ export class CacheAside<T> {
     if (rest.length > 0) {
       const loadMany = this._options.loadMany;
       if (loadMany === undefined) {
-        await Promise.all(
-          rest.map(async (id) => {
+        waiting.push(
+          ...rest.map(async (id) => {
             result.set(id, await this._loadOne(connection, id));
           }),
         );
       } else {
-        const found = await this._loadBatch(connection, rest, loadMany);
-        for (const id of rest) {
-          result.set(id, found.get(id));
-        }
+        waiting.push(
+          this._loadBatch(connection, rest, loadMany).then((found) => {
+            for (const id of rest) {
+              result.set(id, found.get(id));
+            }
+          }),
+        );
       }
     }
-    await Promise.all(waiting);
+    // Every promise has its handler at once: a failing load never leaves a joined one unhandled.
+    const settled = await Promise.allSettled(waiting);
+    const failed = settled.find((s): s is PromiseRejectedResult => s.status === 'rejected');
+    if (failed !== undefined) {
+      throw failed.reason;
+    }
     return result;
   }
 
@@ -229,7 +300,7 @@ export class CacheAside<T> {
           // in one atomic command on Redis; `forget` drops them together.
           await this._setLinked(connection, {
             target: valueKey,
-            value: JSON.stringify(value),
+            value: this._encode(value),
             links: [linkKey],
             ref: this._refKey(found),
           });
@@ -247,37 +318,45 @@ export class CacheAside<T> {
    * Forgets ids after a write of their source succeeded: an update, a delete, an insert or an
    * upsert alike (`cas.1.4`), since a value and its entry of "not found" share the key; the links
    * of each id go with it, through its reference. The next
-   * read takes the new state from the loader. An unavailable cache is skipped: its entries end
-   * with their TTL.
+   * read takes the new state from the loader. A key is retired with the time of the call as its
+   * revision, and every load writes with the time it started (`setIfNewer`), so a load that began
+   * before the write can no longer put the old value back; a read after `forget` starts a load of
+   * its own instead of joining the one that runs. An unavailable cache is skipped (and logged):
+   * its entries end with their TTL.
    */
   async forget(ids: readonly string[]): Promise<void> {
     if (ids.length === 0) {
       return;
     }
+    for (const id of ids) {
+      this._flights.delete(id);
+    }
+    // One more than now: a load that started in this millisecond may have read the old record.
+    const revision = Date.now() + 1;
+    const connection = cache.get(this._options.cache);
     const refs = this._options.links === undefined ? [] : ids.map((id) => this._refKey(id));
     try {
-      // One atomic command on Redis: the references with their links, and the values.
-      await cache.get(this._options.cache).purge(
-        refs,
-        ids.map((id) => this._key(id)),
-      );
+      await Promise.all([
+        // One atomic command on Redis: the references with their links.
+        refs.length === 0 ? undefined : connection.purge(refs, []),
+        ...ids.map((id) =>
+          connection.retire(this._key(id), revision, Math.max(this._ttl, this._missingTtl)),
+        ),
+      ]);
     } catch (e) {
       if (!(e instanceof CacheUnavailableError)) {
         throw e;
       }
+      log.warn('cache unavailable, forget skipped; entries end with their TTL', e, {
+        name: this.name,
+        ids: ids.length,
+      });
     }
   }
 
   /** Follows a link; an unavailable cache answers nothing, so the loader runs. */
   private async _follow(connection: CacheBase, linkKey: string): Promise<string | undefined> {
-    try {
-      return await connection.follow(linkKey);
-    } catch (e) {
-      if (e instanceof CacheUnavailableError) {
-        return undefined;
-      }
-      throw e;
-    }
+    return this._unlessDown(() => connection.follow(linkKey), undefined);
   }
 
   /** Writes a value with its links and their reference; an unavailable cache is skipped. */
@@ -285,26 +364,14 @@ export class CacheAside<T> {
     connection: CacheBase,
     link: { target: string; value: string; links: readonly string[]; ref: string },
   ): Promise<void> {
-    try {
-      await connection.setLinked(link, this._ttl);
-    } catch (e) {
-      if (!(e instanceof CacheUnavailableError)) {
-        throw e;
-      }
-    }
+    await this._unlessDown(() => connection.setLinked(link, this._ttl), undefined);
   }
 
   private async _delete(keys: readonly string[]): Promise<void> {
     if (keys.length === 0) {
       return;
     }
-    try {
-      await cache.get(this._options.cache).delete(keys);
-    } catch (e) {
-      if (!(e instanceof CacheUnavailableError)) {
-        throw e;
-      }
-    }
+    await this._unlessDown(() => cache.get(this._options.cache).delete(keys), undefined);
   }
 
   /**
@@ -349,7 +416,30 @@ export class CacheAside<T> {
   }
 
   private _decode(value: string): T | undefined {
-    return value === MISSING ? undefined : (JSON.parse(value) as T);
+    if (value === MISSING) {
+      return undefined;
+    }
+    const deserialize = this._options.deserialize;
+    return deserialize === undefined
+      ? (cacheAsideCodec.deserialize(value) as T)
+      : deserialize(value);
+  }
+
+  private _encode(value: T): string {
+    const serialize = this._options.serialize;
+    const text = serialize === undefined ? cacheAsideCodec.serialize(value) : serialize(value);
+    if (text.startsWith(MISSING)) {
+      throw new DeveloperError(
+        'leyyo.cache.aside.reserved-value',
+        'A serialized value does not start with !',
+        {
+          name: this.name,
+          hint: 'A kept text that starts with ! is the entry of "not found"; the value would read back as missing.',
+          fix: 'Make serialize return text that starts with another character, e.g. JSON (serialize: (v) => JSON.stringify(v)).',
+        },
+      );
+    }
+    return text;
   }
 
   /** Loads one id, joining a load of it that runs already. */
@@ -358,15 +448,17 @@ export class CacheAside<T> {
     if (running !== undefined) {
       return running;
     }
-    const loading = (async (): Promise<T | undefined> => {
-      try {
-        const value = await this._options.load(id);
-        await this._keep(connection, [[id, value]]);
-        return value;
-      } finally {
+    const revision = Date.now();
+    const loading: Promise<T | undefined> = (async (): Promise<T | undefined> => {
+      const value = await this._options.load(id);
+      await this._keep(connection, [[id, value]], revision);
+      return value;
+    })().finally(() => {
+      // `forget` may have dropped this flight and a newer one may run.
+      if (this._flights.get(id) === loading) {
         this._flights.delete(id);
       }
-    })();
+    });
     this._flights.set(id, loading);
     return loading;
   }
@@ -377,19 +469,23 @@ export class CacheAside<T> {
     ids: readonly string[],
     loadMany: (ids: readonly string[]) => Promise<ReadonlyMap<string, T>>,
   ): Promise<ReadonlyMap<string, T>> {
+    const revision = Date.now();
     const batch = (async (): Promise<ReadonlyMap<string, T>> => {
       const found = await loadMany(ids);
       await this._keep(
         connection,
         ids.map((id) => [id, found.get(id)]),
+        revision,
       );
       return found;
     })();
     for (const id of ids) {
-      const one = batch
+      const one: Promise<T | undefined> = batch
         .then((found) => found.get(id))
         .finally(() => {
-          this._flights.delete(id);
+          if (this._flights.get(id) === one) {
+            this._flights.delete(id);
+          }
         });
       // A failing batch rejects its caller; the waiting single reads get the same error.
       one.catch(() => undefined);
@@ -400,54 +496,55 @@ export class CacheAside<T> {
 
   /** A cache read; an unavailable cache answers nothing, so the loader runs. */
   private async _get(connection: CacheBase, key: string): Promise<string | undefined> {
-    try {
-      return await connection.get(key);
-    } catch (e) {
-      if (e instanceof CacheUnavailableError) {
-        return undefined;
-      }
-      throw e;
-    }
+    return this._unlessDown(() => connection.get(key), undefined);
   }
 
   private async _getMany(
     connection: CacheBase,
     keys: readonly string[],
   ): Promise<(string | undefined)[]> {
-    try {
-      return await connection.getMany(keys);
-    } catch (e) {
-      if (e instanceof CacheUnavailableError) {
-        return keys.map(() => undefined);
-      }
-      throw e;
-    }
+    return this._unlessDown(
+      () => connection.getMany(keys),
+      keys.map(() => undefined),
+    );
   }
 
-  /** Keeps what the loader answered: the values, and "not found" for the missing ones. */
+  /**
+   * Keeps what the loader answered: the values, and "not found" for the missing ones, each only
+   * when no `forget` came after the load started (`revision`, the start time).
+   */
   private async _keep(
     connection: CacheBase,
     entries: readonly (readonly [string, T | undefined])[],
+    revision: number,
   ): Promise<void> {
-    const found: [string, string][] = [];
-    const missing: [string, string][] = [];
-    for (const [id, value] of entries) {
-      if (value === undefined) {
-        missing.push([this._key(id), MISSING]);
-      } else {
-        found.push([this._key(id), JSON.stringify(value)]);
-      }
-    }
+    const writes = entries.map(([id, value]) =>
+      value === undefined
+        ? ([this._key(id), MISSING, this._missingTtl] as const)
+        : ([this._key(id), this._encode(value), this._ttl] as const),
+    );
+    // The value was read; a cache that is down only means the next read loads it again.
+    await this._unlessDown(
+      () =>
+        Promise.all(
+          writes.map(([key, text, ttl]) => connection.setIfNewer(key, text, revision, ttl)),
+        ),
+      undefined,
+    );
+  }
+
+  /**
+   * Runs a cache call; when the cache is unavailable, answers `fallback` instead, so the source is
+   * read (or the write is skipped). Every other error is thrown.
+   */
+  private async _unlessDown<R, F>(work: () => Promise<R>, fallback: F): Promise<R | F> {
     try {
-      await Promise.all([
-        found.length === 0 ? undefined : connection.setMany(found, this._ttl),
-        missing.length === 0 ? undefined : connection.setMany(missing, this._missingTtl),
-      ]);
+      return await work();
     } catch (e) {
-      // The value was read; a cache that is down only means the next read loads it again.
-      if (!(e instanceof CacheUnavailableError)) {
-        throw e;
+      if (e instanceof CacheUnavailableError) {
+        return fallback;
       }
+      throw e;
     }
   }
 
