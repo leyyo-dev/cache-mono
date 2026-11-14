@@ -29,8 +29,8 @@
 
 Caches of the Leyyo platform for Node.js: the cache base and its drivers. A connection is named,
 opens at bootstrap and closes at shutdown; every write carries a TTL, keys start with the service
-name, and a write guarded by a revision keeps an old record from replacing a newer one. All
-workspaces share one version.
+name, and a write guarded by a revision keeps an old record from replacing a newer one. Each
+workspace versions on its own.
 
 | Workspace | Folder                 | Package                  | What it is                                          |
 | --------- | ---------------------- | ------------------------ | --------------------------------------------------- |
