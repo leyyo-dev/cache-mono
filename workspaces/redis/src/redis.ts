@@ -3,12 +3,15 @@ import {
   CacheBase,
   CacheTopologySetup,
   cacheRedisKit,
+  type CacheErrorClass,
   type CacheSettings,
   type CacheTopology,
 } from '@leyyo/cache';
 import {
   createClient,
   createCluster,
+  ErrorReply,
+  MultiErrorReply,
   TimeoutError,
   type RedisClientOptions,
   type RedisClusterType,
@@ -333,6 +336,19 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
   }
 
   /**
+   * An error reply of the server (`ErrorReply`; a transaction's `MultiErrorReply` by its first
+   * failed reply) is a limit or a refused command, never a lost connection; every other error of
+   * node-redis (a closed client, a socket error) is left to `CacheUnavailableError`.
+   */
+  protected override errorClassOf(e: unknown): CacheErrorClass | undefined {
+    if (!(e instanceof ErrorReply)) {
+      return undefined;
+    }
+    const failed = e instanceof MultiErrorReply ? e.errors().next().value : undefined;
+    return cacheRedisKit.replyClassOf((failed ?? e).message);
+  }
+
+  /**
    * Asks the server what it is before a connection set up as one server opens. node-redis opens
    * with `HELLO` (RESP3) and `CLIENT SETINFO`; a proxy such as Twemproxy closes the socket on
    * them and node-redis reconnects forever, so the start would hang instead of failing. The probe
@@ -543,15 +559,21 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
     ref: string,
     value: string | undefined,
     ttlSeconds: number,
-  ): Promise<void> {
+    revision?: number,
+  ): Promise<boolean> {
     if (this.topology !== 'standalone') {
-      await super.writeLinked(target, links, ref, value, ttlSeconds);
-      return;
+      return super.writeLinked(target, links, ref, value, ttlSeconds, revision);
     }
-    await this._one().eval(cacheRedisKit.setLinked, {
+    const written = await this._one().eval(cacheRedisKit.setLinked, {
       keys: [target, ref, ...links],
-      arguments: [String(ttlSeconds), value ?? '', value === undefined ? '0' : '1'],
+      arguments: [
+        String(ttlSeconds),
+        value ?? '',
+        value === undefined ? '0' : '1',
+        revision === undefined ? '' : String(revision),
+      ],
     });
+    return written === 1;
   }
 
   protected override async removeMembers(key: string, members: readonly string[]): Promise<void> {

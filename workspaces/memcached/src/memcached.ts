@@ -1,5 +1,13 @@
 import { DeveloperError } from '@leyyo/core';
-import { CacheBase, CacheSetup, CacheUnavailableError, type CacheSettings } from '@leyyo/cache';
+import {
+  CacheBase,
+  CacheConflictError,
+  CacheQuotaError,
+  CacheServerError,
+  CacheSetup,
+  type CacheErrorClass,
+  type CacheSettings,
+} from '@leyyo/cache';
 import {
   MemcacheClient,
   type MemcacheClientOptions,
@@ -46,6 +54,8 @@ const MAX_ATTEMPTS = 16;
 const CONNECT_TIMEOUT_MS = 5000;
 // Replies memcache-client turns into errors; the driver expects them while checking and setting.
 const MISSES = new Set(['NOT_STORED', 'EXISTS', 'NOT_FOUND']);
+// A `SERVER_ERROR` reply that a limit of the server causes: no memory left, a value too large.
+const LIMIT_REPLY = /out of memory|too large|busy/i;
 
 /**
  * A cache connection to Memcached through memcache-client:
@@ -140,6 +150,23 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
 
   protected override isCommandTimeout(e: unknown): boolean {
     return e instanceof Error && e.message === 'Command timeout';
+  }
+
+  /**
+   * An error reply of the server (memcache-client keeps its words in `cmdTokens`): a
+   * `SERVER_ERROR` of a limit (out of memory, a value too large) is `CacheQuotaError`, any other
+   * reply (`SERVER_ERROR`, `CLIENT_ERROR`, `ERROR`) `CacheServerError`. Every other error of
+   * memcache-client (a socket that failed or closed, no server left) is left to
+   * `CacheUnavailableError`.
+   */
+  protected override errorClassOf(e: unknown): CacheErrorClass | undefined {
+    const tokens = e instanceof Error ? (e as { cmdTokens?: unknown }).cmdTokens : undefined;
+    if (!Array.isArray(tokens)) {
+      return undefined;
+    }
+    return tokens[0] === 'SERVER_ERROR' && LIMIT_REPLY.test((e as Error).message)
+      ? CacheQuotaError
+      : CacheServerError;
   }
 
   /** Closes the connection. */
@@ -290,8 +317,8 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
 
   private _assertWritten(isWritten: boolean | undefined, op: string): void {
     if (isWritten === undefined) {
-      // Other writers kept changing the key.
-      throw new CacheUnavailableError({ cache: this.name, op, attempts: MAX_ATTEMPTS });
+      // Other writers kept changing the key: a conflict, never a lost connection (`dsr.10.2`).
+      throw new CacheConflictError({ cache: this.name, op, attempts: MAX_ATTEMPTS });
     }
   }
 

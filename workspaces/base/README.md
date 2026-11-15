@@ -24,7 +24,13 @@
 
 The cache base of the Leyyo platform for Node.js. A driver (`@leyyo/cache-redis`, ...) creates a
 named connection; this package gives every connection the same API, prefixes the keys, checks the
-input and turns the driver's failures into `CacheUnavailableError` (503).
+input and turns the driver's failures into its error classes: a lost connection into
+`CacheUnavailableError` (503), a command without an answer in time into `CacheTimeoutError` (504),
+a limit of the server (`OOM`, `BUSY`, `LOADING`, a value too large) into `CacheQuotaError` (429), a
+write that keeps losing to other writers into `CacheConflictError` (409) and any other error reply
+of the server (`WRONGTYPE`, `READONLY`, ...) into `CacheServerError`. Only `CacheUnavailableError`
+marks a connection down (`dsr.10.1`, `dsr.10.2`); a driver maps its library's replies in
+`errorClassOf`.
 
 ```ts
 import { cache } from '@leyyo/cache';
@@ -91,7 +97,9 @@ When it cannot open, it is logged once as down (`connections` of `@leyyo/core`) 
 in the background (it is back once it answers a `ping`); its operations fail at once with
 `CacheUnavailableError` (`op` is the method, e.g. `get`) until it is back, logged once too. An
 operation that fails with `CacheUnavailableError` (a lost connection) marks it down the same way;
-a command that runs out of its time fails with `CacheTimeoutError` (504) and leaves it up. Its health check shows `required: false`, and `usedBy` lists the classes that use it
+a command that runs out of its time fails with `CacheTimeoutError` (504), and a server that
+answers with an error (`CacheQuotaError`, `CacheConflictError`, `CacheServerError`) leaves it up
+too. Its health check shows `required: false`, and `usedBy` lists the classes that use it
 (the repositories of `@leyyo/entity` tell it).
 
 ## Health and metrics
@@ -159,10 +167,13 @@ None: the package reads no environment variable.
 
 The error classes the package defines.
 
-| Error                   | Extends                   | Message                                                     |
-| ----------------------- | ------------------------- | ----------------------------------------------------------- |
-| `CacheUnavailableError` | `ServiceUnavailableError` | Cache {{cache}} is unavailable ({{op}})                     |
-| `CacheTimeoutError`     | `GatewayTimeoutError`     | Cache {{cache}} did not answer in {{timeoutMs}} ms ({{op}}) |
+| Error                   | Extends                   | Message                                                                         |
+| ----------------------- | ------------------------- | ------------------------------------------------------------------------------- |
+| `CacheUnavailableError` | `ServiceUnavailableError` | Cache {{cache}} is unavailable ({{op}})                                         |
+| `CacheTimeoutError`     | `GatewayTimeoutError`     | Cache {{cache}} did not answer in {{timeoutMs}} ms ({{op}})                     |
+| `CacheQuotaError`       | `TooManyRequestsError`    | Cache {{cache}} refused the command: a limit was reached ({{op}})               |
+| `CacheConflictError`    | `ConflictError`           | Cache {{cache}} could not write a key that other writers kept changing ({{op}}) |
+| `CacheServerError`      | `BaseError`               | Cache {{cache}} refused the command ({{op}})                                    |
 
 ## Developer error codes
 

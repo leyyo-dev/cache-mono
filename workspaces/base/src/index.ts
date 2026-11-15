@@ -6,6 +6,7 @@ export {
   CACHE_DEFAULT_NAME,
   CacheBase,
   type CacheBaseLeyyo,
+  type CacheErrorClass,
   type CacheOptions,
   type CacheSettings,
 } from './base.ts';
@@ -13,6 +14,9 @@ export { CacheTopologyItems, type CacheTopology } from './cache-topology.ts';
 export { cacheRedisKit, type CacheRedisKit } from './redis-scripts.ts';
 export { CacheUnavailableError } from './errors/cache-unavailable.error.ts';
 export { CacheTimeoutError } from './errors/cache-timeout.error.ts';
+export { CacheQuotaError } from './errors/cache-quota.error.ts';
+export { CacheConflictError } from './errors/cache-conflict.error.ts';
+export { CacheServerError } from './errors/cache-server.error.ts';
 export type { SecretDigest, SourceClosed, SourceOpened } from '@leyyo/core';
 export type { CacheHook } from './hooks.ts';
 export { CacheHost } from './host.ts';

@@ -196,6 +196,27 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
       assert.equal(await cache.deleteByPrefix('z*:'), 0);
       await cache.delete(['zz:@:{3}']);
     });
+
+    test(`[${String(file)}.3.7] setLinked with a revision writes nothing over a higher one, a retired key too`, async () => {
+      const link = { target: 'v:@:7', links: ['v:#code:S'], ref: 'v:$:7' };
+      assert.equal(await cache.setLinked({ ...link, value: 'old', revision: 10 }, 60), true);
+      assert.equal(await cache.follow('v:#code:S'), 'old');
+      // A newer revision kept by setIfNewer: an older linked write leaves it.
+      assert.equal(await cache.setIfNewer('v:@:7', 'new', 20, 60), true);
+      assert.equal(await cache.setLinked({ ...link, value: 'stale', revision: 15 }, 60), false);
+      assert.equal(await cache.get('v:@:7'), 'new');
+      // A retired key (a forget) refuses an older linked write, links and value alike.
+      await cache.retire('v:@:7', 30, 60);
+      await cache.delete(['v:#code:S']);
+      assert.equal(await cache.setLinked({ ...link, value: 'stale', revision: 25 }, 60), false);
+      assert.equal(await cache.get('v:@:7'), undefined);
+      assert.equal(await cache.get('v:#code:S'), undefined);
+      // A newer one goes in, and its value reads without its revision.
+      assert.equal(await cache.setLinked({ ...link, value: 'newest', revision: 31 }, 60), true);
+      assert.equal(await cache.follow('v:#code:S'), 'newest');
+      assert.equal(await cache.get('v:@:7'), 'newest');
+      await cache.purge(['v:$:7'], ['v:@:7']);
+    });
   });
 
   describe(`[${String(file)}.4] checks and failures`, () => {

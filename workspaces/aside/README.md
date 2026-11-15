@@ -78,8 +78,10 @@ await products.forget(['42']);
   entry of "not found" share the key. It is by id only. It retires the key with the time of the
   call (`retire`), and every load writes with the time it started (`setIfNewer`), so a load that
   began before the write never puts the old value back; a read after `forget` starts its own load
-  instead of joining the one that runs. A cache that is down when `forget` runs is logged as a
-  warning; its entries end with their TTL.
+  instead of joining the one that runs. The same holds for a load by a secondary key (`readBy`):
+  it writes with the time it started, and `forget` leaves every running `readBy` behind, so the
+  next one loads again. A cache that fails when `forget` runs is logged as a warning; its entries
+  end with their TTL.
 - Two kinds of keys serve the links: a link (`product:#code:ABC => <prefix>:product:@:{42}`, the
   full key of the value, one per secondary key)
   and the reference of the id (`product:$:{42} => [its links]`). `forget` by id reads the
@@ -92,10 +94,12 @@ await products.forget(['42']);
 - A link has no entry of "not found": a record added a moment ago, by another pod too, is found
   by its code at once. A link whose value no longer has its key (its reference lost while the
   cache was down) is dropped at the next read and loaded again.
-- An unavailable cache, or a command that runs out of its time (`CacheTimeoutError`, 2 s by
-  default, `commandTimeoutMs` of the connection), only costs a load: nothing is logged per call, the connection tells when it
-  is lost and when it is back. A failing loader keeps nothing; the next read tries the source
-  again.
+- An unavailable cache, a command that runs out of its time (`CacheTimeoutError`, 2 s by
+  default, `commandTimeoutMs` of the connection), a limit of the server (`CacheQuotaError`), a
+  refused command (`CacheServerError`) or a lost write race (`CacheConflictError`) only costs a
+  load: nothing is logged per call, the connection tells when it is lost and when it is back. A
+  failing loader keeps nothing, also one that throws before it returns a promise; the next read
+  tries the source again.
 
 ## Developer errors
 

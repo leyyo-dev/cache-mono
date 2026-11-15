@@ -66,7 +66,9 @@ CacheRedis.named('sessions').configure({ url: sessionsUrl, prefix: 'auth' }); //
 - `.native(...)` takes the options of node-redis's `createClient`; the URL of the options wins and
   Leyyo sets `disableOfflineQueue`.
 - Commands fail at once while the connection is down; the driver turns them into
-  `CacheUnavailableError`.
+  `CacheUnavailableError`. An error reply of the server never marks the connection down: a limit
+  (`OOM`, `BUSY`, `LOADING`, `TRYAGAIN`, too many clients) is `CacheQuotaError` (429), any other
+  reply (`WRONGTYPE`, `READONLY`, `MISCONF`, ...) `CacheServerError`.
 - A lost connection is logged once (`cache connection lost, reconnecting`) and once when it is
   back (`cache connection is back`), never per failed try or per command. Calls made on the
   client of `.native` are the application's own: it handles and logs their failures.

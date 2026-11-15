@@ -2,7 +2,7 @@ import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testTool } from '@leyyo/core/testing';
 import { config, ConfigLoadError, DeveloperError } from '@leyyo/core';
-import { cache } from '@leyyo/cache';
+import { cache, CacheQuotaError, CacheServerError } from '@leyyo/cache';
 import { CACHE_MEMCACHED_CONFIG, CacheMemcached } from '@leyyo/cache-memcached';
 
 afterEach(() => {
@@ -39,5 +39,38 @@ describe('[3.1] setup without a server', () => {
       .attach();
     await assert.rejects(mc.connect());
     assert.equal(mc.isConnected, false);
+  });
+});
+
+describe('[3.2] errors of the server', () => {
+  let made = 0;
+  /** The class the driver gives an error of memcache-client. */
+  const classOf = (e: unknown): unknown => {
+    const mc = CacheMemcached.create(`errors-${String(++made)}`)
+      .configure({ server: '127.0.0.1:1', prefix: 't' })
+      .attach();
+    return (mc as unknown as { errorClassOf(e: unknown): unknown }).errorClassOf(e);
+  };
+
+  /** An error reply as memcache-client gives it: its words in `cmdTokens`. */
+  const reply = (...cmdTokens: string[]): Error =>
+    Object.assign(new Error(cmdTokens.join(' ')), { cmdTokens });
+
+  test('[3.2.1] a SERVER_ERROR of a limit is CacheQuotaError, another reply CacheServerError', () => {
+    assert.equal(classOf(reply('SERVER_ERROR', 'out', 'of', 'memory')), CacheQuotaError);
+    assert.equal(
+      classOf(reply('SERVER_ERROR', 'object', 'too', 'large', 'for', 'cache')),
+      CacheQuotaError,
+    );
+    assert.equal(classOf(reply('CLIENT_ERROR', 'bad', 'command')), CacheServerError);
+    assert.equal(classOf(reply('ERROR')), CacheServerError);
+  });
+
+  test('[3.2.2] a socket that failed or closed is left to unavailable', () => {
+    assert.equal(classOf(new Error('socket close')), undefined);
+    assert.equal(
+      classOf(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' })),
+      undefined,
+    );
   });
 });

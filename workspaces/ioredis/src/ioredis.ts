@@ -3,6 +3,7 @@ import {
   CacheBase,
   CacheTopologySetup,
   cacheRedisKit,
+  type CacheErrorClass,
   type CacheSettings,
   type CacheTopology,
 } from '@leyyo/cache';
@@ -179,6 +180,20 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
 
   protected override isCommandTimeout(e: unknown): boolean {
     return e instanceof Error && e.message === 'Command timed out';
+  }
+
+  /**
+   * An error reply of the server (`ReplyError`; a discarded transaction by the reply that made it
+   * fail) is a limit or a refused command, never a lost connection; every other error of ioredis
+   * (a closed connection, a socket error, its retries given up) is left to `CacheUnavailableError`.
+   */
+  protected override errorClassOf(e: unknown): CacheErrorClass | undefined {
+    if (!(e instanceof Error) || e.name !== 'ReplyError') {
+      return undefined;
+    }
+    const previous = (e as { previousErrors?: unknown }).previousErrors;
+    const first = Array.isArray(previous) ? (previous[0] as unknown) : undefined;
+    return cacheRedisKit.replyClassOf(first instanceof Error ? first.message : e.message);
   }
 
   /**
@@ -373,12 +388,12 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
     ref: string,
     value: string | undefined,
     ttlSeconds: number,
-  ): Promise<void> {
+    revision?: number,
+  ): Promise<boolean> {
     if (this.topology !== 'standalone') {
-      await super.writeLinked(target, links, ref, value, ttlSeconds);
-      return;
+      return super.writeLinked(target, links, ref, value, ttlSeconds, revision);
     }
-    await this.native.eval(
+    const written = await this.native.eval(
       cacheRedisKit.setLinked,
       links.length + 2,
       target,
@@ -387,7 +402,9 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
       String(ttlSeconds),
       value ?? '',
       value === undefined ? '0' : '1',
+      revision === undefined ? '' : String(revision),
     );
+    return written === 1;
   }
 
   protected override async removeMembers(key: string, members: readonly string[]): Promise<void> {

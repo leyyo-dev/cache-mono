@@ -10,6 +10,9 @@ import {
   type HookSet,
 } from '@leyyo/core';
 import type { CacheTopology } from './cache-topology.ts';
+import type { CacheConflictError } from './errors/cache-conflict.error.ts';
+import type { CacheQuotaError } from './errors/cache-quota.error.ts';
+import type { CacheServerError } from './errors/cache-server.error.ts';
 import { CacheTimeoutError } from './errors/cache-timeout.error.ts';
 import { CacheUnavailableError } from './errors/cache-unavailable.error.ts';
 import { cacheHooks, type CacheHook } from './hooks.ts';
@@ -46,6 +49,17 @@ function refOf(target: string): string | undefined {
 /** The name of a connection created without one. */
 export const CACHE_DEFAULT_NAME = 'main';
 
+/**
+ * One of the error classes of the package; a driver maps the errors of its library to them
+ * (`errorClassOf`). Only `CacheUnavailableError` marks a connection down (`dsr.10.1`).
+ */
+export type CacheErrorClass =
+  | typeof CacheUnavailableError
+  | typeof CacheTimeoutError
+  | typeof CacheQuotaError
+  | typeof CacheConflictError
+  | typeof CacheServerError;
+
 const log = logger.named('leyyo.cache');
 
 /**
@@ -75,8 +89,11 @@ const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
 /**
  * A named connection to a cache server. Drivers extend it and implement the protected methods;
- * the public methods add the key prefix, check their input and turn every failure of the driver's
- * library into `CacheUnavailableError`.
+ * the public methods add the key prefix, check their input and turn the failures of the driver's
+ * library into the error classes of the package: an answer of the server into `CacheQuotaError`,
+ * `CacheConflictError` or `CacheServerError` (`errorClassOf`), a command without an answer in time
+ * into `CacheTimeoutError`, and any other failure (a lost connection) into `CacheUnavailableError`,
+ * the only one that marks the connection down.
  *
  * Values are strings: serializing is the caller's job. Writes always carry a TTL.
  */
@@ -496,6 +513,10 @@ export abstract class CacheBase<
    * in one atomic command on Redis (a script), in steps elsewhere. Keys follow the marks of leyyo:
    * a target `<head>:@:<id>` has its reference at `<head>:$:<id>`, its links are `<head>:#<field>:
    * <value>`.
+   *
+   * With a `revision` the value is written like `setIfNewer`: when the target holds a higher
+   * revision (a newer value, or a key `retire` left), nothing is written, neither the value nor the
+   * links, and the answer is `false`. `true` otherwise.
    */
   async setLinked(
     link: {
@@ -503,22 +524,27 @@ export abstract class CacheBase<
       readonly links: readonly string[];
       readonly ref: string;
       readonly value?: string;
+      readonly revision?: number;
     },
     ttlSeconds: number,
-  ): Promise<void> {
+  ): Promise<boolean> {
     this._checkTtl(ttlSeconds);
     if (link.links.length === 0 && link.value === undefined) {
-      return;
+      return true;
     }
     if (link.value !== undefined) {
       this._checkValue(link.value);
     }
+    const revision = link.value === undefined ? undefined : link.revision;
+    if (revision !== undefined) {
+      this._checkRevision(revision);
+    }
     const target = this._key(link.target);
     const links = link.links.map((k) => this._key(k));
     const ref = this._key(link.ref);
-    await this._run(
+    return this._run(
       'setLinked',
-      () => this.writeLinked(target, links, ref, link.value, ttlSeconds),
+      () => this.writeLinked(target, links, ref, link.value, ttlSeconds, revision),
       'set',
     );
   }
@@ -614,7 +640,9 @@ export abstract class CacheBase<
 
   /**
    * Writes full link keys holding a full target key, adds them to the full reference key, and
-   * writes the target's value when given; a driver with scripts does it in one command.
+   * writes the target's value when given; with a `revision` only when the target holds no higher
+   * one (`writeIfNewer`), and nothing at all otherwise. A driver with scripts does it in one
+   * command. `false` when a higher revision kept the target.
    */
   protected async writeLinked(
     target: string,
@@ -622,14 +650,34 @@ export abstract class CacheBase<
     ref: string,
     value: string | undefined,
     ttlSeconds: number,
+    revision?: number,
+  ): Promise<boolean> {
+    if (value !== undefined && revision !== undefined) {
+      if (!(await this.writeIfNewer(target, value, revision, ttlSeconds))) {
+        return false;
+      }
+      await this._writeLinks(target, links, ref, undefined, ttlSeconds);
+      return true;
+    }
+    await this._writeLinks(target, links, ref, value, ttlSeconds);
+    return true;
+  }
+
+  /** Writes the links of a target, and its value when given, without a revision. */
+  private async _writeLinks(
+    target: string,
+    links: readonly string[],
+    ref: string,
+    value: string | undefined,
+    ttlSeconds: number,
   ): Promise<void> {
-    await this.writeMany(
-      [
-        ...(value === undefined ? [] : [[target, value] as const]),
-        ...links.map((l) => [l, target] as const),
-      ],
-      ttlSeconds,
-    );
+    const entries = [
+      ...(value === undefined ? [] : [[target, value] as const]),
+      ...links.map((l) => [l, target] as const),
+    ];
+    if (entries.length > 0) {
+      await this.writeMany(entries, ttlSeconds);
+    }
     if (links.length > 0) {
       await this.addMembers(ref, links, ttlSeconds);
     }
@@ -723,9 +771,11 @@ export abstract class CacheBase<
   }
 
   /**
-   * Sends a call to the library: every failure becomes `CacheUnavailableError`. An optional
-   * connection known to be down fails at once (not the ping, which tells whether it is back), and
-   * each result tells `connections` of `@leyyo/core` whether it is up.
+   * Sends a call to the library: an error of the package comes out as it is, the driver's own
+   * command timeout becomes `CacheTimeoutError`, an error the driver knows (`errorClassOf`) its
+   * class, and every other failure `CacheUnavailableError`. An optional connection known to be down
+   * fails at once (not the ping, which tells whether it is back), and each result tells
+   * `connections` of `@leyyo/core` whether it is up: only `CacheUnavailableError` marks it down.
    */
   private async _call<T>(op: string, call: () => Promise<T>): Promise<T> {
     const connection = connections.find('cache', this.name);
@@ -743,16 +793,32 @@ export abstract class CacheBase<
       connection?.report();
       return result;
     } catch (e) {
-      const error =
-        e instanceof BaseError
-          ? e
-          : this.isCommandTimeout(e)
-            ? CacheTimeoutError.from(e, { cache: this.name, op, timeoutMs: this.commandTimeoutMs })
-            : CacheUnavailableError.from(e, { cache: this.name, op });
+      const error = this._errorOf(e, op);
       connection?.report(error);
       throw error;
     }
   }
+
+  /** The error of the package for a failure of the driver's library. */
+  private _errorOf(e: unknown, op: string): BaseError {
+    if (e instanceof BaseError) {
+      return e;
+    }
+    if (this.isCommandTimeout(e)) {
+      return CacheTimeoutError.from(e, { cache: this.name, op, timeoutMs: this.commandTimeoutMs });
+    }
+    const cls = this.errorClassOf?.(e) ?? CacheUnavailableError;
+    return cls.from(e, { cache: this.name, op });
+  }
+
+  /**
+   * The error class of an error of the driver's library; `undefined` for a failure that is not an
+   * answer of the server (a closed or broken connection, a socket error), which becomes
+   * `CacheUnavailableError` and marks the connection down. A driver maps the error replies of its
+   * server here: a limit to `CacheQuotaError`, any other reply to `CacheServerError` (`dsr.10.1`,
+   * `dsr.10.2`). A driver without it leaves every such failure to `CacheUnavailableError`.
+   */
+  protected errorClassOf?(e: unknown): CacheErrorClass | undefined;
 
   /**
    * Whether an error of the driver's library is its own command timeout, which becomes

@@ -67,6 +67,10 @@ CacheMemcached.create('pages')
   revision, a retired revision or a set), and revision-guarded writes and sets read, check and
   write with CAS, retrying when another writer came first. After 16 lost rounds `setIfNewer`
   answers `false` (the value stays out of the cache) and `retire` and `addToSet` fail with
+  `CacheConflictError` (409), which leaves the connection up.
+- An error reply of the server never marks the connection down: a `SERVER_ERROR` of a limit (out
+  of memory, a value too large) is `CacheQuotaError` (429), any other reply (`SERVER_ERROR`,
+  `CLIENT_ERROR`, `ERROR`) `CacheServerError`. A socket that fails or closes is
   `CacheUnavailableError`.
 - A plain `set` replaces the revision a key remembers; use `setIfNewer` for keys guarded by a
   revision.

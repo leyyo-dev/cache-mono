@@ -70,7 +70,9 @@ CacheIoredis.create('sessions')
   opens at bootstrap), `enableOfflineQueue: false` and `keyPrefix` (the prefix comes from the
   options); given ones are ignored with a warning.
 - Commands fail at once while the connection is down; the driver turns them into
-  `CacheUnavailableError`. ioredis reconnects on its own.
+  `CacheUnavailableError`. An error reply of the server never marks the connection down: a limit
+  (`OOM`, `BUSY`, `LOADING`, `TRYAGAIN`, too many clients) is `CacheQuotaError` (429), any other
+  reply (`WRONGTYPE`, `READONLY`, `MISCONF`, ...) `CacheServerError`. ioredis reconnects on its own.
 - A lost connection is logged once (`cache connection lost, reconnecting`) and once when it is
   back (`cache connection is back`), never per failed try or per command. Calls made on the
   client of `.native` are the application's own: it handles and logs their failures.

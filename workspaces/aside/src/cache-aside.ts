@@ -1,5 +1,13 @@
 import { BaseError, DeveloperError, logger } from '@leyyo/core';
-import { cache, CacheTimeoutError, CacheUnavailableError, type CacheBase } from '@leyyo/cache';
+import {
+  cache,
+  CacheConflictError,
+  CacheQuotaError,
+  CacheServerError,
+  CacheTimeoutError,
+  CacheUnavailableError,
+  type CacheBase,
+} from '@leyyo/cache';
 
 /** What a cache-aside is made of: where it keeps its values, how it loads them, how long. */
 export interface CacheAsideOptions<T> {
@@ -107,6 +115,18 @@ const MISSING_TTL_SECONDS = 300;
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 /**
+ * The failures of a cache that cache-aside goes past: the cache only saves reads, so a cache that
+ * is down, slow, at a limit, refusing a command or losing a write race costs a load, never a read.
+ */
+const CACHE_FAILURES = [
+  CacheUnavailableError,
+  CacheTimeoutError,
+  CacheQuotaError,
+  CacheConflictError,
+  CacheServerError,
+] as const;
+
+/**
  * Cache-aside with negative entries (the `cas` rule) for one kind of value: a read takes the
  * cache first, then its entry of "not found", then the loader, and keeps what the loader
  * answered, a missing value too, so a missing id never reaches the source again and again.
@@ -133,7 +153,8 @@ const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
  * ```
  *
  * Reads of one id at the same time in the process call the loader once and share its answer and
- * its error. An unavailable cache only costs a load; a failing load keeps nothing (`cas.1.6`).
+ * its error. A failing cache (down, slow, at a limit) only costs a load; a failing load keeps
+ * nothing (`cas.1.6`).
  */
 export class CacheAside<T> {
   /** The first part of its keys. */
@@ -295,26 +316,34 @@ export class CacheAside<T> {
     if (running !== undefined) {
       return running;
     }
-    const loading = (async (): Promise<T | undefined> => {
-      try {
-        const value = await spec.load(key);
+    // The start of the load: a `forget` after it retires the id with a higher revision, so this
+    // load can no longer put the old value back.
+    const revision = Date.now();
+    // The loader runs in a callback: one that throws at once rejects this flight, which is set
+    // before it ends and removed when it does, so a failure is never kept for the key.
+    const loading: Promise<T | undefined> = Promise.resolve()
+      .then(() => spec.load(key))
+      .then(async (value) => {
         if (value !== undefined) {
           const found = (this._options.idOf as (value: T) => string)(value);
-          const valueKey = this._key(found);
           // The link (holding the full key of the value), the value and the reference of the id,
           // in one atomic command on Redis; `forget` drops them together.
           await this._setLinked(connection, {
-            target: valueKey,
+            target: this._key(found),
             value: this._encode(value),
             links: [linkKey],
             ref: this._refKey(found),
+            revision,
           });
         }
         return value;
-      } finally {
-        this._linkFlights.delete(flight);
-      }
-    })();
+      })
+      .finally(() => {
+        // `forget` may have dropped this flight and a newer one may run.
+        if (this._linkFlights.get(flight) === loading) {
+          this._linkFlights.delete(flight);
+        }
+      });
     this._linkFlights.set(flight, loading);
     return loading;
   }
@@ -325,9 +354,11 @@ export class CacheAside<T> {
    * of each id go with it, through its reference. The next
    * read takes the new state from the loader. A key is retired with the time of the call as its
    * revision, and every load writes with the time it started (`setIfNewer`), so a load that began
-   * before the write can no longer put the old value back; a read after `forget` starts a load of
-   * its own instead of joining the one that runs. An unavailable cache is skipped (and logged):
-   * its entries end with their TTL.
+   * before the write can no longer put the old value back, also through a link (`readBy`); a read
+   * after `forget` starts a load of its own instead of joining the one that runs. The loads by a
+   * secondary key are all left behind, since a key may lead to any id. A cache that fails (down,
+   * slow, at a limit, refusing the command) is skipped (and logged): its entries end with their
+   * TTL.
    */
   async forget(ids: readonly string[]): Promise<void> {
     if (ids.length === 0) {
@@ -336,6 +367,8 @@ export class CacheAside<T> {
     for (const id of ids) {
       this._flights.delete(id);
     }
+    // A running `readBy` may have read the old record; the next one loads again.
+    this._linkFlights.clear();
     // One more than now: a load that started in this millisecond may have read the old record.
     const revision = Date.now() + 1;
     const connection = cache.get(this._options.cache);
@@ -349,10 +382,10 @@ export class CacheAside<T> {
         ),
       ]);
     } catch (e) {
-      if (!(e instanceof CacheUnavailableError || e instanceof CacheTimeoutError)) {
+      if (!this._isCacheFailure(e)) {
         throw e;
       }
-      log.warn('cache unavailable or slow, forget skipped; entries end with their TTL', e, {
+      log.warn('cache failed, forget skipped; entries end with their TTL', e, {
         name: this.name,
         ids: ids.length,
       });
@@ -364,10 +397,19 @@ export class CacheAside<T> {
     return this._unlessDown(() => connection.follow(linkKey), undefined);
   }
 
-  /** Writes a value with its links and their reference; an unavailable cache is skipped. */
+  /**
+   * Writes a value with its links and their reference, unless a `forget` after `revision` retired
+   * the value; a failing cache is skipped.
+   */
   private async _setLinked(
     connection: CacheBase,
-    link: { target: string; value: string; links: readonly string[]; ref: string },
+    link: {
+      target: string;
+      value: string;
+      links: readonly string[];
+      ref: string;
+      revision: number;
+    },
   ): Promise<void> {
     await this._unlessDown(() => connection.setLinked(link, this._ttl), undefined);
   }
@@ -553,18 +595,24 @@ export class CacheAside<T> {
   }
 
   /**
-   * Runs a cache call; when the cache is unavailable or did not answer in time, answers `fallback`
-   * instead, so the source is read (or the write is skipped). Every other error is thrown.
+   * Runs a cache call; when the cache fails (`CACHE_FAILURES`: unavailable, no answer in time, a
+   * limit, a refused command), answers `fallback` instead, so the source is read (or the write is
+   * skipped). Every other error (a `DeveloperError`) is thrown.
    */
   private async _unlessDown<R, F>(work: () => Promise<R>, fallback: F): Promise<R | F> {
     try {
       return await work();
     } catch (e) {
-      if (e instanceof CacheUnavailableError || e instanceof CacheTimeoutError) {
+      if (this._isCacheFailure(e)) {
         return fallback;
       }
       throw e;
     }
+  }
+
+  /** Whether an error is a failure of the cache that cache-aside goes past (`CACHE_FAILURES`). */
+  private _isCacheFailure(e: unknown): boolean {
+    return CACHE_FAILURES.some((c) => e instanceof c);
   }
 
   private _ttlOf(given: number | undefined, fallback: number, option: string): number {

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { config, DeveloperError, envSource } from '@leyyo/core';
+import { CacheQuotaError } from '@leyyo/cache';
 import { cacheSuite } from '@leyyo/cache/testing';
 import { CacheMemcached, CacheMemcachedConfig } from '@leyyo/cache-memcached';
 
@@ -69,5 +70,12 @@ describe.skipIf(!isSet)('[4.1] memcached only', () => {
     await mc.native.set(`${prefix}:broken-set`, '*["a",', { lifetime: 60 });
     testMatch.same(await mc.members('broken-set'), []);
     assert.equal(await mc.get('broken-set'), undefined);
+  });
+
+  test('[4.1.7] a value larger than the server takes is CacheQuotaError; the connection keeps working', async () => {
+    // Memcached takes items of 1 MiB by default.
+    await assert.rejects(mc.set('huge', 'x'.repeat(2 * 1024 * 1024), 60), CacheQuotaError);
+    await mc.set('after-huge', 'ok', 60);
+    assert.equal(await mc.get('after-huge'), 'ok');
   });
 });

@@ -2,7 +2,7 @@ import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { DeveloperError } from '@leyyo/core';
-import { cache } from '@leyyo/cache';
+import { cache, CacheQuotaError, CacheServerError } from '@leyyo/cache';
 import { CacheMemory } from '@leyyo/cache/testing';
 import { CacheAside } from '@leyyo/cache-aside';
 
@@ -397,5 +397,112 @@ describe('[2.4] a slow cache', () => {
     testMatch.same(await products.read('1'), { id: '1', code: 'ABC' });
     testMatch.same(s.loads, ['1']);
     assert.ok(Date.now() - startedAt < 1000);
+  });
+});
+
+describe('[2.5] loads by a secondary key', () => {
+  test('[2.5.1] a link loader that throws at once fails that read only; the next one loads again', async () => {
+    await open();
+    let calls = 0;
+    const products = new CacheAside<Product>({
+      name: 'product',
+      load: () => Promise.resolve(undefined),
+      idOf: (p) => p.id,
+      links: {
+        code: {
+          // A plain function that throws before it returns a promise.
+          load: (code) => {
+            calls++;
+            if (calls === 1) {
+              throw new DeveloperError('test.cache.aside.bad-code', { code });
+            }
+            return Promise.resolve(STORE.get('1'));
+          },
+          keyOf: (p) => p.code,
+        },
+      },
+    });
+    await assert.rejects(products.readBy('code', 'ABC'), DeveloperError);
+    testMatch.same(await products.readBy('code', 'ABC'), { id: '1', code: 'ABC' });
+    assert.equal(calls, 2);
+  });
+
+  test('[2.5.2] a forget during a link load keeps the old value out, and later reads do not join that load', async () => {
+    const memory = await open();
+    let version = 1;
+    const gates: (() => void)[] = [];
+    const products = new CacheAside<{ id: string; code: string; version: number }>({
+      name: 'versioned',
+      load: (id) => Promise.resolve({ id, code: 'ABC', version }),
+      idOf: (p) => p.id,
+      links: {
+        code: {
+          load: async (code) => {
+            const seen = version;
+            await new Promise<void>((resolve) => gates.push(resolve));
+            return { id: '1', code, version: seen };
+          },
+          keyOf: (p) => p.code,
+        },
+      },
+    });
+    const old = products.readBy('code', 'ABC');
+    await testTool.settle();
+    version = 2;
+    await products.forget(['1']);
+    const fresh = products.readBy('code', 'ABC');
+    await testTool.settle();
+    // The read after forget runs a load of its own.
+    assert.equal(gates.length, 2);
+    gates[0]?.();
+    assert.equal((await old)?.version, 1);
+    // The old load did not write: the value is still retired.
+    assert.equal(await memory.get('versioned:@:{1}'), undefined);
+    gates[1]?.();
+    assert.equal((await fresh)?.version, 2);
+    // Written, unless it started in the millisecond of the forget; then this read loads again.
+    const next = products.readBy('code', 'ABC');
+    await testTool.settle();
+    gates.slice(2).forEach((g) => {
+      g();
+    });
+    assert.equal((await next)?.version, 2);
+  });
+
+  test('[2.5.3] a cache at a limit or refusing a command only costs a load; forget is skipped', async () => {
+    const memory = await open();
+    const failures = [
+      new CacheQuotaError({ cache: 'main', op: 'get' }),
+      new CacheServerError({ cache: 'main', op: 'get' }),
+    ];
+    for (const failure of failures) {
+      const fail = (): Promise<never> => Promise.reject(failure);
+      const spies = [
+        vi.spyOn(memory, 'get').mockImplementation(fail),
+        vi.spyOn(memory, 'setIfNewer').mockImplementation(fail),
+        vi.spyOn(memory, 'follow').mockImplementation(fail),
+        vi.spyOn(memory, 'setLinked').mockImplementation(fail),
+        vi.spyOn(memory, 'retire').mockImplementation(fail),
+      ];
+      onTestFinished(() => {
+        spies.forEach((spy) => {
+          spy.mockRestore();
+        });
+      });
+      const s = source();
+      const products = new CacheAside<Product>({
+        name: 'product',
+        load: s.load,
+        idOf: (p) => p.id,
+        links: { code: { load: s.byCode, keyOf: (p) => p.code } },
+      });
+      testMatch.same(await products.read('1'), { id: '1', code: 'ABC' });
+      testMatch.same(await products.readBy('code', 'ABC'), { id: '1', code: 'ABC' });
+      await assert.doesNotReject(products.forget(['1']));
+      testMatch.same(s.loads, ['1', 'code=ABC']);
+      spies.forEach((spy) => {
+        spy.mockRestore();
+      });
+    }
   });
 });

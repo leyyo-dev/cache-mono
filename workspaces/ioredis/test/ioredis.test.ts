@@ -1,6 +1,8 @@
-import { beforeAll, describe } from 'vitest';
+import { afterEach, beforeAll, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { testTool } from '@leyyo/core/testing';
-import { config, envSource } from '@leyyo/core';
+import { config, connections, envSource } from '@leyyo/core';
+import { cache, CacheServerError, CacheUnavailableError } from '@leyyo/cache';
 import { cacheSuite } from '@leyyo/cache/testing';
 import { CacheIoredis, CacheIoredisConfig } from '@leyyo/cache-ioredis';
 
@@ -17,4 +19,37 @@ describe.skipIf(!isSet)('[2] ioredis', () => {
   });
 
   cacheSuite(2, (prefix) => CacheIoredis.create(prefix).configure(optionsOf(prefix)).attach());
+});
+
+describe.skipIf(!isSet)('[9.1] error replies', () => {
+  beforeAll(() => {
+    config.load({ sources: [envSource()] });
+  });
+
+  afterEach(() => {
+    connections.$testReset();
+    cache.$testReset();
+  });
+
+  test('[9.1.1] a reply of the server (WRONGTYPE) is CacheServerError and leaves the connection up', async () => {
+    const prefix = `err-${String(process.pid)}-${String(Date.now())}`;
+    const conn = CacheIoredis.create('replies').configure(optionsOf(prefix)).optional().attach();
+    await connections.open({
+      area: 'cache',
+      name: 'replies',
+      open: () => conn.connect(),
+      probe: () => conn.ping(),
+      unavailable: () => new CacheUnavailableError({ cache: 'replies', op: 'down' }),
+    });
+    try {
+      await conn.set('plain', 'text', 60);
+      // SMEMBERS on a string key: the server answers WRONGTYPE.
+      await assert.rejects(conn.members('plain'), CacheServerError);
+      assert.equal(connections.find('cache', 'replies')?.isUp, true);
+      assert.equal(await conn.get('plain'), 'text');
+    } finally {
+      await conn.delete(['plain']);
+      await conn.close();
+    }
+  });
 });
