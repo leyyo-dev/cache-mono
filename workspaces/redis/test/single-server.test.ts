@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
-import { describe, expect, it } from 'vitest';
-import { testTool } from '@leyyo/core/testing';
+import { describe, test } from 'vitest';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { DeveloperError } from '@leyyo/core';
 import {
   CacheRedis,
@@ -28,13 +28,13 @@ async function failure(work: () => Promise<void> | void): Promise<DeveloperError
 }
 
 describe('[6.1] single server', () => {
-  it('[6.1.1] a single server passes; a cluster and a proxy are developer errors', async () => {
+  test('[6.1.1] a single server passes; a cluster and a proxy are developer errors', async () => {
     await redisSingleServer.verify(client('# Cluster\r\ncluster_enabled:0\r\n'), user);
     const cluster = await failure(() =>
       redisSingleServer.verify(client('# Cluster\r\ncluster_enabled:1\r\n'), user),
     );
-    expect(cluster.code).toBe('leyyo.cache.redis.not-single-server');
-    expect(cluster.params).toMatchObject({
+    assert.equal(cluster.code, 'leyyo.cache.redis.not-single-server');
+    testMatch.like(cluster.params, {
       area: 'search',
       connection: 'main',
       topology: 'cluster',
@@ -42,11 +42,11 @@ describe('[6.1] single server', () => {
     const proxy = await failure(() =>
       redisSingleServer.verify(client(new ErrorReply('ERR unknown command')), user),
     );
-    expect(proxy.params).toMatchObject({ topology: 'proxy' });
+    testMatch.like(proxy.params, { topology: 'proxy' });
     const closing = await failure(() =>
       redisSingleServer.verify(client(new SocketClosedUnexpectedlyError()), user),
     );
-    expect(closing.params).toMatchObject({ topology: 'proxy' });
+    testMatch.like(closing.params, { topology: 'proxy' });
     // An ACL without INFO cannot tell; nothing is refused.
     await redisSingleServer.verify(
       client(new ErrorReply('NOPERM no permissions to run INFO')),
@@ -54,12 +54,15 @@ describe('[6.1] single server', () => {
     );
   });
 
-  it('[6.1.2] a failure of the network comes out as it is', async () => {
+  test('[6.1.2] a failure of the network comes out as it is', async () => {
     const down = new Error('connect ECONNREFUSED');
-    await expect(redisSingleServer.verify(client('', down), user)).rejects.toBe(down);
+    await assert.rejects(redisSingleServer.verify(client('', down), user), (e: unknown) => {
+      assert.equal(e, down);
+      return true;
+    });
   });
 
-  it('[6.1.3] a cache connection set up as a cluster or a proxy is not shared', async () => {
+  test('[6.1.3] a cache connection set up as a cluster or a proxy is not shared', async () => {
     const plain = CacheRedis.create('single-plain').configure({ url: 'redis://x' }).attach();
     redisSingleServer.assertShareable(plain, user);
     const cluster = CacheRedis.create('single-cluster')
@@ -70,25 +73,27 @@ describe('[6.1] single server', () => {
       .configure({ url: 'redis://x' })
       .proxy()
       .attach();
-    expect(
+    testMatch.like(
       (
         await failure(() => {
           redisSingleServer.assertShareable(cluster, user);
         })
       ).params,
-    ).toMatchObject({
-      topology: 'cluster',
-      cache: 'single-cluster',
-    });
-    expect(
+      {
+        topology: 'cluster',
+        cache: 'single-cluster',
+      },
+    );
+    testMatch.like(
       (
         await failure(() => {
           redisSingleServer.assertShareable(proxy, user);
         })
       ).params,
-    ).toMatchObject({
-      topology: 'proxy',
-    });
+      {
+        topology: 'proxy',
+      },
+    );
   });
 });
 
@@ -101,7 +106,7 @@ const servers = { single: env['url'], cluster: env['clusterUrl'], proxy: env['pr
 describe.skipIf(Object.values(servers).some((u) => u === undefined))(
   '[6.2] single server, live',
   () => {
-    it('[6.2.1] the servers answer as a single server, a cluster and a proxy', async () => {
+    test('[6.2.1] the servers answer as a single server, a cluster and a proxy', async () => {
       const kinds: Record<string, string> = {};
       for (const [kind, url] of Object.entries(servers)) {
         // As .proxy(): RESP2, no client info and no probe, so it opens on any of them.
@@ -119,19 +124,25 @@ describe.skipIf(Object.values(servers).some((u) => u === undefined))(
           await live.close();
         }
       }
-      expect(kinds).toEqual({ single: 'single', cluster: 'cluster', proxy: 'proxy' });
+      testMatch.same(kinds, { single: 'single', cluster: 'cluster', proxy: 'proxy' });
     });
   },
 );
 
 describe('[6.3] the server of a cache connection', () => {
-  it('[6.3.1] .singleServer(...) excludes .cluster() and .proxy()', () => {
+  test('[6.3.1] .singleServer(...) excludes .cluster() and .proxy()', () => {
     const setup = CacheRedis.create('single-only')
       .configure({ url: 'redis://x' })
       .singleServer(user);
-    expect(testTool.codeOf(() => setup.cluster())).toBe('leyyo.cache.topology-repeated');
+    assert.equal(
+      testTool.codeOf(() => setup.cluster()),
+      'leyyo.cache.topology-repeated',
+    );
     const proxied = CacheRedis.create('single-proxied').configure({ url: 'redis://x' }).proxy();
-    expect(testTool.codeOf(() => proxied.singleServer(user))).toBe('leyyo.cache.topology-repeated');
+    assert.equal(
+      testTool.codeOf(() => proxied.singleServer(user)),
+      'leyyo.cache.topology-repeated',
+    );
   });
 });
 
@@ -140,7 +151,7 @@ describe('[6.3] the server of a cache connection', () => {
 describe.skipIf(Object.values(servers).some((u) => u === undefined))(
   '[6.4] the server of a cache connection, live',
   () => {
-    it('[6.4.1] a cluster node and a proxy are wrong for a connection set up as one server', async () => {
+    test('[6.4.1] a cluster node and a proxy are wrong for a connection set up as one server', async () => {
       const codes: Record<string, string> = {};
       for (const [kind, url] of Object.entries(servers)) {
         const live = CacheRedis.create(`single-open-${kind}`)
@@ -156,22 +167,22 @@ describe.skipIf(Object.values(servers).some((u) => u === undefined))(
           await live.close();
         }
       }
-      expect(codes).toEqual({
+      testMatch.same(codes, {
         single: 'open',
         cluster: 'leyyo.cache.redis.wrong-topology:cluster',
         proxy: 'leyyo.cache.redis.wrong-topology:proxy',
       });
     });
 
-    it('[6.4.2] with .singleServer(...) the error names the driver that needs one server', async () => {
+    test('[6.4.2] with .singleServer(...) the error names the driver that needs one server', async () => {
       const live = CacheRedis.create('single-open-driver')
         .configure({ url: servers.proxy ?? '' })
         .singleServer(user)
         .attach();
       const error = await testTool.rejectionOf(live.connect());
       assert.ok(error instanceof DeveloperError);
-      expect(error.code).toBe('leyyo.cache.redis.not-single-server');
-      expect(error.params).toMatchObject({ area: 'search', connection: 'main', topology: 'proxy' });
+      assert.equal(error.code, 'leyyo.cache.redis.not-single-server');
+      testMatch.like(error.params, { area: 'search', connection: 'main', topology: 'proxy' });
       await live.close();
     });
   },

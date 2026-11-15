@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { DeveloperError } from '@leyyo/core';
 import { CacheUnavailableError, type CacheBase } from '@leyyo/cache';
 
@@ -32,13 +34,13 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
   });
 
   describe(`[${String(file)}.1] values`, () => {
-    it(`[${String(file)}.1.1] writes and reads a value`, async () => {
+    test(`[${String(file)}.1.1] writes and reads a value`, async () => {
       await cache.set('a', 'one', 60);
-      expect(await cache.get('a')).toBe('one');
-      expect(await cache.get('missing')).toBeUndefined();
+      assert.equal(await cache.get('a'), 'one');
+      assert.equal(await cache.get('missing'), undefined);
     });
 
-    it(`[${String(file)}.1.2] reads many values in their order`, async () => {
+    test(`[${String(file)}.1.2] reads many values in their order`, async () => {
       await cache.setMany(
         [
           ['m1', 'x'],
@@ -46,81 +48,81 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
         ],
         60,
       );
-      expect(await cache.getMany(['m1', 'm2', 'm3'])).toEqual(['x', undefined, 'z']);
-      expect(await cache.getMany([])).toEqual([]);
+      testMatch.same(await cache.getMany(['m1', 'm2', 'm3']), ['x', undefined, 'z']);
+      testMatch.same(await cache.getMany([]), []);
     });
 
-    it(`[${String(file)}.1.3] a value expires after its TTL`, async () => {
+    test(`[${String(file)}.1.3] a value expires after its TTL`, async () => {
       await cache.set('short', 'v', 1);
       await wait(1100);
-      expect(await cache.get('short')).toBeUndefined();
+      assert.equal(await cache.get('short'), undefined);
     });
 
-    it(`[${String(file)}.1.4] deletes values and counts the existing ones`, async () => {
+    test(`[${String(file)}.1.4] deletes values and counts the existing ones`, async () => {
       await cache.set('d1', 'v', 60);
-      expect(await cache.delete(['d1', 'd2'])).toBe(1);
-      expect(await cache.get('d1')).toBeUndefined();
+      assert.equal(await cache.delete(['d1', 'd2']), 1);
+      assert.equal(await cache.get('d1'), undefined);
     });
 
-    it(`[${String(file)}.1.5] keys carry the prefix of the connection`, () => {
-      expect(cache.prefix).toBe(prefix);
+    test(`[${String(file)}.1.5] keys carry the prefix of the connection`, () => {
+      assert.equal(cache.prefix, prefix);
     });
   });
 
   describe(`[${String(file)}.2] revisions`, () => {
-    it(`[${String(file)}.2.1] refuses a write older than the cached revision`, async () => {
-      expect(await cache.setIfNewer('r1', 'v2', 2, 60)).toBe(true);
-      expect(await cache.setIfNewer('r1', 'v1', 1, 60)).toBe(false);
-      expect(await cache.get('r1')).toBe('v2');
-      expect(await cache.setIfNewer('r1', 'v2b', 2, 60)).toBe(true);
-      expect(await cache.get('r1')).toBe('v2b');
+    test(`[${String(file)}.2.1] refuses a write older than the cached revision`, async () => {
+      assert.equal(await cache.setIfNewer('r1', 'v2', 2, 60), true);
+      assert.equal(await cache.setIfNewer('r1', 'v1', 1, 60), false);
+      assert.equal(await cache.get('r1'), 'v2');
+      assert.equal(await cache.setIfNewer('r1', 'v2b', 2, 60), true);
+      assert.equal(await cache.get('r1'), 'v2b');
     });
 
-    it(`[${String(file)}.2.2] a retired key refuses older writes and takes newer ones`, async () => {
+    test(`[${String(file)}.2.2] a retired key refuses older writes and takes newer ones`, async () => {
       await cache.setIfNewer('r2', 'v1', 1, 60);
       await cache.retire('r2', 3, 60);
-      expect(await cache.get('r2')).toBeUndefined();
-      expect(await cache.setIfNewer('r2', 'stale', 2, 60)).toBe(false);
-      expect(await cache.get('r2')).toBeUndefined();
-      expect(await cache.setIfNewer('r2', 'v3', 3, 60)).toBe(true);
-      expect(await cache.get('r2')).toBe('v3');
+      assert.equal(await cache.get('r2'), undefined);
+      assert.equal(await cache.setIfNewer('r2', 'stale', 2, 60), false);
+      assert.equal(await cache.get('r2'), undefined);
+      assert.equal(await cache.setIfNewer('r2', 'v3', 3, 60), true);
+      assert.equal(await cache.get('r2'), 'v3');
     });
 
-    it(`[${String(file)}.2.3] retiring never lowers the remembered revision`, async () => {
+    test(`[${String(file)}.2.3] retiring never lowers the remembered revision`, async () => {
       await cache.retire('r3', 5, 60);
       await cache.retire('r3', 4, 60);
-      expect(await cache.setIfNewer('r3', 'v', 4, 60)).toBe(false);
+      assert.equal(await cache.setIfNewer('r3', 'v', 4, 60), false);
     });
 
-    it(`[${String(file)}.2.4] delete forgets the remembered revision`, async () => {
+    test(`[${String(file)}.2.4] delete forgets the remembered revision`, async () => {
       await cache.retire('r4', 9, 60);
       await cache.delete(['r4']);
-      expect(await cache.setIfNewer('r4', 'v', 1, 60)).toBe(true);
+      assert.equal(await cache.setIfNewer('r4', 'v', 1, 60), true);
     });
 
-    it(`[${String(file)}.2.5] a revision in milliseconds keeps its digits; a plain read never shows it`, async () => {
+    test(`[${String(file)}.2.5] a revision in milliseconds keeps its digits; a plain read never shows it`, async () => {
       const at = 1_731_234_567_890;
-      expect(await cache.setIfNewer('ms', 'one', at, 60)).toBe(true);
-      expect(await cache.get('ms')).toBe('one');
-      expect(await cache.getMany(['ms'])).toEqual(['one']);
-      expect(await cache.setIfNewer('ms', 'old', at - 1, 60)).toBe(false);
+      assert.equal(await cache.setIfNewer('ms', 'one', at, 60), true);
+      assert.equal(await cache.get('ms'), 'one');
+      testMatch.same(await cache.getMany(['ms']), ['one']);
+      assert.equal(await cache.setIfNewer('ms', 'old', at - 1, 60), false);
       await cache.retire('ms', at - 5, 60);
-      expect(await cache.get('ms')).toBeUndefined();
-      expect(await cache.setIfNewer('ms', 'older', at - 1, 60)).toBe(false);
-      expect(await cache.setIfNewer('ms', 'newer', at + 1, 60)).toBe(true);
-      expect(await cache.get('ms')).toBe('newer');
+      assert.equal(await cache.get('ms'), undefined);
+      assert.equal(await cache.setIfNewer('ms', 'older', at - 1, 60), false);
+      assert.equal(await cache.setIfNewer('ms', 'newer', at + 1, 60), true);
+      assert.equal(await cache.get('ms'), 'newer');
     });
   });
 
   describe(`[${String(file)}.3] sets`, () => {
-    it(`[${String(file)}.3.1] adds members and reads them back`, async () => {
+    test(`[${String(file)}.3.1] adds members and reads them back`, async () => {
       await cache.addToSet('s1', ['a', 'b'], 60);
       await cache.addToSet('s1', ['b', 'c'], 60);
-      expect((await cache.members('s1')).sort()).toEqual(['a', 'b', 'c']);
-      expect(await cache.members('s-missing')).toEqual([]);
+      testMatch.same((await cache.members('s1')).sort(), ['a', 'b', 'c']);
+      testMatch.same(await cache.members('s-missing'), []);
     });
 
-    it(`[${String(file)}.3.2] purge removes reference sets with the keys they hold, and keys`, async () => {
+    test(`[${String(file)}.3.2] purge removes reference sets with the keys they hold, and keys`, async () => {
       await cache.setMany(
         [
           ['p:@:1', 'one'],
@@ -133,39 +135,40 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
       );
       await cache.addRefs('p:$:1', ['p:#code:A', 'p:#mail:a'], 60);
       await cache.addRefs('p:$:2', ['p:#code:B'], 60);
-      expect(await cache.members('p:$:1')).toContain(`${prefix}:p:#code:A`);
+      assert.ok((await cache.members('p:$:1')).includes(`${prefix}:p:#code:A`));
       await cache.purge(['p:$:1', 'p:$:missing'], ['p:@:1']);
-      expect(
+      testMatch.same(
         await cache.getMany(['p:@:1', 'p:#code:A', 'p:#mail:a', 'p:@:2', 'p:#code:B']),
-      ).toEqual([undefined, undefined, undefined, 'two', '2']);
-      expect(await cache.members('p:$:1')).toEqual([]);
-      expect(await cache.members('p:$:2')).toEqual([`${prefix}:p:#code:B`]);
+        [undefined, undefined, undefined, 'two', '2'],
+      );
+      testMatch.same(await cache.members('p:$:1'), []);
+      testMatch.same(await cache.members('p:$:2'), [`${prefix}:p:#code:B`]);
     });
 
-    it(`[${String(file)}.3.4] follow reads a link and the value of the full key it holds, and drops a link whose target is gone`, async () => {
+    test(`[${String(file)}.3.4] follow reads a link and the value of the full key it holds, and drops a link whose target is gone`, async () => {
       await cache.setLinked(
         { target: 'r:@:8', value: 'eight', links: ['r:#code:Y', 'r:#mail:y'], ref: 'r:$:8' },
         60,
       );
-      expect(await cache.follow('r:#code:Y')).toBe('eight');
-      expect(await cache.follow('r:#code:none')).toBeUndefined();
+      assert.equal(await cache.follow('r:#code:Y'), 'eight');
+      assert.equal(await cache.follow('r:#code:none'), undefined);
       await cache.delete(['r:@:8']);
-      expect(await cache.follow('r:#code:Y')).toBeUndefined();
-      expect(await cache.get('r:#code:Y')).toBeUndefined();
-      expect(await cache.members('r:$:8')).toEqual([`${prefix}:r:#mail:y`]);
+      assert.equal(await cache.follow('r:#code:Y'), undefined);
+      assert.equal(await cache.get('r:#code:Y'), undefined);
+      testMatch.same(await cache.members('r:$:8'), [`${prefix}:r:#mail:y`]);
       await cache.purge(['r:$:8'], []);
     });
 
-    it(`[${String(file)}.3.5] setLinked writes the links to the full key of the target and only the links to its reference`, async () => {
+    test(`[${String(file)}.3.5] setLinked writes the links to the full key of the target and only the links to its reference`, async () => {
       await cache.set('w:@:9', 'nine', 60);
       await cache.setLinked({ target: 'w:@:9', links: ['w:#code:Z'], ref: 'w:$:9' }, 60);
-      expect(await cache.get('w:#code:Z')).toBe(`${prefix}:w:@:9`);
-      expect(await cache.get('w:@:9')).toBe('nine');
-      expect(await cache.members('w:$:9')).toEqual([`${prefix}:w:#code:Z`]);
+      assert.equal(await cache.get('w:#code:Z'), `${prefix}:w:@:9`);
+      assert.equal(await cache.get('w:@:9'), 'nine');
+      testMatch.same(await cache.members('w:$:9'), [`${prefix}:w:#code:Z`]);
       await cache.purge(['w:$:9'], ['w:@:9']);
-      expect(await cache.getMany(['w:#code:Z', 'w:@:9'])).toEqual([undefined, undefined]);
+      testMatch.same(await cache.getMany(['w:#code:Z', 'w:@:9']), [undefined, undefined]);
     });
-    it(`[${String(file)}.3.6] deleteByPrefix removes the keys under a prefix, when the keys can be listed`, async () => {
+    test(`[${String(file)}.3.6] deleteByPrefix removes the keys under a prefix, when the keys can be listed`, async () => {
       await cache.setMany(
         [
           ['z*:@:{1}', 'one'],
@@ -177,42 +180,42 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
       );
       await cache.addRefs('z*:$:{1}', ['z*:#code:A'], 60);
       if (!cache.canScan) {
-        await expect(cache.deleteByPrefix('z*:')).rejects.toThrow(DeveloperError);
+        await assert.rejects(cache.deleteByPrefix('z*:'), DeveloperError);
         await cache.delete(['z*:@:{1}', 'z*:#code:A', 'z*:@:{2}', 'zz:@:{3}', 'z*:$:{1}']);
         return;
       }
       // `*` of the prefix is a plain character, not a pattern: `zz:` stays.
-      expect(await cache.deleteByPrefix('z*:')).toBe(4);
-      expect(await cache.getMany(['z*:@:{1}', 'z*:#code:A', 'z*:@:{2}', 'zz:@:{3}'])).toEqual([
+      assert.equal(await cache.deleteByPrefix('z*:'), 4);
+      testMatch.same(await cache.getMany(['z*:@:{1}', 'z*:#code:A', 'z*:@:{2}', 'zz:@:{3}']), [
         undefined,
         undefined,
         undefined,
         'three',
       ]);
-      expect(await cache.members('z*:$:{1}')).toEqual([]);
-      expect(await cache.deleteByPrefix('z*:')).toBe(0);
+      testMatch.same(await cache.members('z*:$:{1}'), []);
+      assert.equal(await cache.deleteByPrefix('z*:'), 0);
       await cache.delete(['zz:@:{3}']);
     });
   });
 
   describe(`[${String(file)}.4] checks and failures`, () => {
-    it(`[${String(file)}.4.1] refuses an invalid TTL, revision or key`, async () => {
-      await expect(cache.set('k', 'v', 0)).rejects.toThrow(DeveloperError);
-      await expect(cache.set('k', 'v', 1.5)).rejects.toThrow(DeveloperError);
-      await expect(cache.setIfNewer('k', 'v', -1, 60)).rejects.toThrow(DeveloperError);
-      await expect(cache.get('')).rejects.toThrow(DeveloperError);
+    test(`[${String(file)}.4.1] refuses an invalid TTL, revision or key`, async () => {
+      await assert.rejects(cache.set('k', 'v', 0), DeveloperError);
+      await assert.rejects(cache.set('k', 'v', 1.5), DeveloperError);
+      await assert.rejects(cache.setIfNewer('k', 'v', -1, 60), DeveloperError);
+      await assert.rejects(cache.get(''), DeveloperError);
     });
 
-    it(`[${String(file)}.4.2] answers a ping while connected`, async () => {
-      await expect(cache.ping()).resolves.toBeUndefined();
+    test(`[${String(file)}.4.2] answers a ping while connected`, async () => {
+      await assert.doesNotReject(cache.ping());
     });
 
-    it(`[${String(file)}.4.3] fails with CacheUnavailableError once closed`, async () => {
+    test(`[${String(file)}.4.3] fails with CacheUnavailableError once closed`, async () => {
       await cache.close();
-      expect(cache.isConnected).toBe(false);
-      await expect(cache.get('a')).rejects.toThrow(CacheUnavailableError);
+      assert.equal(cache.isConnected, false);
+      await assert.rejects(cache.get('a'), CacheUnavailableError);
       await cache.connect();
-      expect(await cache.get('a')).toBe('one');
+      assert.equal(await cache.get('a'), 'one');
     });
   });
 }

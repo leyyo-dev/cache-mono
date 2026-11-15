@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { systemInfo } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import { cache } from '@leyyo/cache';
@@ -9,33 +10,40 @@ afterEach(() => {
 });
 
 describe('[3.2] setup', () => {
-  it('[3.2.1] each setup method is called once and a setup is attached once', () => {
+  test('[3.2.1] each setup method is called once and a setup is attached once', () => {
     const setup = CacheMemory.create('a').configure({ prefix: 'x' });
-    expect(testTool.codeOf(() => setup.configure({ prefix: 'y' }))).toBe(
+    assert.equal(
+      testTool.codeOf(() => setup.configure({ prefix: 'y' })),
       'leyyo.cache.repeated-option',
     );
     setup.attach();
-    expect(testTool.codeOf(() => setup.attach())).toBe('leyyo.cache.attached');
+    assert.equal(
+      testTool.codeOf(() => setup.attach()),
+      'leyyo.cache.attached',
+    );
   });
 
-  it('[3.2.2] checks the prefix', () => {
-    expect(
+  test('[3.2.2] checks the prefix', () => {
+    assert.equal(
       testTool.codeOf(() => CacheMemory.create('b').configure({ prefix: 'x:' }).attach()),
-    ).toBe('leyyo.cache.invalid-prefix');
+      'leyyo.cache.invalid-prefix',
+    );
   });
 
-  it('[3.2.3] the prefix is the service name by default', () => {
-    expect(CacheMemory.create('c').configure({}).attach().prefix).toBe(systemInfo.serviceName);
+  test('[3.2.3] the prefix is the service name by default', () => {
+    assert.equal(CacheMemory.create('c').configure({}).attach().prefix, systemInfo.serviceName);
   });
 });
 
 describe('[3.4] configure', () => {
-  it('[3.4.1] is required; the memory cache has no config and takes only options', () => {
-    expect(testTool.codeOf(() => CacheMemory.create('a').attach())).toBe(
+  test('[3.4.1] is required; the memory cache has no config and takes only options', () => {
+    assert.equal(
+      testTool.codeOf(() => CacheMemory.create('a').attach()),
       'leyyo.cache.missing-options',
     );
     cache.$testReset();
-    expect(testTool.codeOf(() => CacheMemory.create('b').configure('some.Config').attach())).toBe(
+    assert.equal(
+      testTool.codeOf(() => CacheMemory.create('b').configure('some.Config').attach()),
       'leyyo.cache.no-config',
     );
   });

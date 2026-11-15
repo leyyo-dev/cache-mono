@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
 import { config, connections } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import '@leyyo/app-infra';
 import { health } from '@leyyo/app-infra';
 import { CacheHost, cache } from '@leyyo/cache';
@@ -15,13 +15,13 @@ afterEach(() => {
 });
 
 describe('[6.1] health checks', () => {
-  it('[6.1.4] the users of a cache show in its health check', async () => {
+  test('[6.1.4] the users of a cache show in its health check', async () => {
     config.load({ sources: [testTool.source()] });
     CacheMemory.create('orders').configure({}).attach();
     const host = new CacheHost();
     await host.connect();
     connections.find('cache', 'orders')?.use('OrderRepo');
-    expect((await health.check()).components['cache-orders']).toMatchObject({
+    testMatch.like((await health.check()).components['cache-orders'], {
       required: true,
       usedBy: ['OrderRepo'],
     });

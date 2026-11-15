@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { sourceHooks } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { cache, type SourceOpened } from '@leyyo/cache';
 import { CacheMemory } from '@leyyo/cache/testing';
 
@@ -13,7 +14,7 @@ afterEach(() => {
 });
 
 describe('[8.1] hooks', () => {
-  it('[8.1.1] a hook object and a transport get opened and closed', async () => {
+  test('[8.1.1] a hook object and a transport get opened and closed', async () => {
     const opened: SourceOpened[] = [];
     const transport = testTool.transport();
     cache.hook({ opened: (e) => void opened.push(e) });
@@ -22,7 +23,7 @@ describe('[8.1] hooks', () => {
     await item.connect();
     await item.close();
     await testTool.settle();
-    expect(opened[0]).toMatchObject({
+    testMatch.like(opened[0], {
       area: 'cache',
       tech: 'memory',
       name: 'reports',
@@ -30,8 +31,11 @@ describe('[8.1] hooks', () => {
       omitted: [],
       hasNative: false,
     });
-    expect(opened[0]?.driver).toMatch(/CacheMemory$/);
-    expect(transport.sent.map((i) => i.channel)).toEqual(['cache.opened', 'cache.closed']);
-    expect(transport.sent[0]?.data).toEqual(opened[0]);
+    assert.match(opened[0]?.driver ?? '', /CacheMemory$/);
+    testMatch.same(
+      transport.sent.map((i) => i.channel),
+      ['cache.opened', 'cache.closed'],
+    );
+    testMatch.same(transport.sent[0]?.data, opened[0]);
   });
 });

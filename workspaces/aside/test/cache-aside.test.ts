@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { testTool } from '@leyyo/core/testing';
+import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { DeveloperError } from '@leyyo/core';
 import { cache } from '@leyyo/cache';
 import { CacheMemory } from '@leyyo/cache/testing';
@@ -54,24 +55,24 @@ afterEach(() => {
 });
 
 describe('[2.1] reads', () => {
-  it('[2.1.1] a value is loaded once, a missing one too, and both come from the cache then', async () => {
+  test('[2.1.1] a value is loaded once, a missing one too, and both come from the cache then', async () => {
     await open();
     const s = source();
     const products = new CacheAside<Product>({ name: 'product', load: s.load });
-    expect(await products.read('1')).toEqual({ id: '1', code: 'ABC' });
-    expect(await products.read('1')).toEqual({ id: '1', code: 'ABC' });
-    expect(await products.read('9')).toBeUndefined();
-    expect(await products.read('9')).toBeUndefined();
-    expect(s.loads).toEqual(['1', '9']);
+    testMatch.same(await products.read('1'), { id: '1', code: 'ABC' });
+    testMatch.same(await products.read('1'), { id: '1', code: 'ABC' });
+    assert.equal(await products.read('9'), undefined);
+    assert.equal(await products.read('9'), undefined);
+    testMatch.same(s.loads, ['1', '9']);
   });
 
-  it('[2.1.2] reads of one id at the same time load it once and share a failure', async () => {
+  test('[2.1.2] reads of one id at the same time load it once and share a failure', async () => {
     await open();
     const s = source();
     const products = new CacheAside<Product>({ name: 'product', load: s.load });
     const [a, b] = await Promise.all([products.read('2'), products.read('2')]);
-    expect(a).toEqual(b);
-    expect(s.loads).toEqual(['2']);
+    testMatch.same(a, b);
+    testMatch.same(s.loads, ['2']);
     let calls = 0;
     const failing = new CacheAside<Product>({
       name: 'failing',
@@ -82,13 +83,16 @@ describe('[2.1] reads', () => {
       },
     });
     const results = await Promise.allSettled([failing.read('1'), failing.read('1')]);
-    expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
-    expect(calls).toBe(1);
-    await expect(failing.read('1')).rejects.toThrow('store down');
-    expect(calls).toBe(2);
+    testMatch.same(
+      results.map((r) => r.status),
+      ['rejected', 'rejected'],
+    );
+    assert.equal(calls, 1);
+    await assert.rejects(failing.read('1'), { message: /store down/ });
+    assert.equal(calls, 2);
   });
 
-  it('[2.1.3] readMany asks the cache once and loads the rest in one call', async () => {
+  test('[2.1.3] readMany asks the cache once and loads the rest in one call', async () => {
     await open();
     const s = source();
     const products = new CacheAside<Product>({
@@ -98,26 +102,29 @@ describe('[2.1] reads', () => {
     });
     await products.read('1');
     const found = await products.readMany(['1', '2', '9', '2']);
-    expect([...found.entries()]).toEqual([
-      ['1', { id: '1', code: 'ABC' }],
-      ['2', { id: '2', code: 'DEF' }],
-      ['9', undefined],
-    ]);
+    testMatch.same(
+      [...found.entries()],
+      [
+        ['1', { id: '1', code: 'ABC' }],
+        ['2', { id: '2', code: 'DEF' }],
+        ['9', undefined],
+      ],
+    );
     await products.readMany(['2', '9']);
-    expect(s.loads).toEqual(['1', '2,9']);
+    testMatch.same(s.loads, ['1', '2,9']);
   });
 
-  it('[2.1.4] without a cache the source answers every read', async () => {
+  test('[2.1.4] without a cache the source answers every read', async () => {
     CacheMemory.create().configure({ prefix: 't' }).attach();
     const s = source();
     const products = new CacheAside<Product>({ name: 'product', load: s.load });
-    expect(await products.read('1')).toEqual({ id: '1', code: 'ABC' });
-    expect(await products.read('1')).toEqual({ id: '1', code: 'ABC' });
+    testMatch.same(await products.read('1'), { id: '1', code: 'ABC' });
+    testMatch.same(await products.read('1'), { id: '1', code: 'ABC' });
     await products.forget(['1']);
-    expect(s.loads).toEqual(['1', '1']);
+    testMatch.same(s.loads, ['1', '1']);
   });
 
-  it('[2.1.5] a failing loadMany leaves no joined load unhandled', async () => {
+  test('[2.1.5] a failing loadMany leaves no joined load unhandled', async () => {
     await open();
     const unhandled: unknown[] = [];
     const onUnhandled = (e: unknown): void => {
@@ -142,16 +149,16 @@ describe('[2.1] reads', () => {
       const many = testTool.rejectionOf(products.readMany(['1', '2']));
       await testTool.settle();
       fail(new Error('single down'));
-      expect(await many).toBeInstanceOf(Error);
-      expect(await single).toBeInstanceOf(Error);
+      assert.ok((await many) instanceof Error);
+      assert.ok((await single) instanceof Error);
       await testTool.settle(10);
-      expect(unhandled).toEqual([]);
+      testMatch.same(unhandled, []);
     } finally {
       process.off('unhandledRejection', onUnhandled);
     }
   });
 
-  it('[2.1.6] a kept text that cannot be read is a miss, with a warning, and the load replaces it', async () => {
+  test('[2.1.6] a kept text that cannot be read is a miss, with a warning, and the load replaces it', async () => {
     const memory = await open();
     const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     onTestFinished(() => {
@@ -166,24 +173,24 @@ describe('[2.1] reads', () => {
       links: { code: { load: s.byCode, keyOf: (p) => p.code } },
     });
     await memory.set('product:@:{1}', '{not json', 600);
-    expect(await products.read('1')).toEqual({ id: '1', code: 'ABC' });
-    expect(await products.read('1')).toEqual({ id: '1', code: 'ABC' });
+    testMatch.same(await products.read('1'), { id: '1', code: 'ABC' });
+    testMatch.same(await products.read('1'), { id: '1', code: 'ABC' });
     await memory.set('product:@:{1}', '{not json', 600);
     await memory.set('product:@:{2}', '{not json', 600);
     const many = await products.readMany(['1', '2']);
-    expect(Object.fromEntries(many)).toEqual({
+    testMatch.same(Object.fromEntries(many), {
       '1': { id: '1', code: 'ABC' },
       '2': { id: '2', code: 'DEF' },
     });
-    expect(await products.readBy('code', 'ABC')).toEqual({ id: '1', code: 'ABC' });
+    testMatch.same(await products.readBy('code', 'ABC'), { id: '1', code: 'ABC' });
     await memory.set('product:@:{1}', '{not json', 600);
-    expect(await products.readBy('code', 'ABC')).toEqual({ id: '1', code: 'ABC' });
-    expect(s.loads).toEqual(['1', '1,2', 'code=ABC', 'code=ABC']);
+    testMatch.same(await products.readBy('code', 'ABC'), { id: '1', code: 'ABC' });
+    testMatch.same(s.loads, ['1', '1,2', 'code=ABC', 'code=ABC']);
     const lines = warned.mock.calls.map((c) => String(c[0])).join('');
-    expect(lines.split('a cached value cannot be read').length).toBe(5);
+    assert.equal(lines.split('a cached value cannot be read').length, 5);
   });
 
-  it('[2.1.7] a text that cannot be read next to a joined load that fails leaves no rejection unhandled', async () => {
+  test('[2.1.7] a text that cannot be read next to a joined load that fails leaves no rejection unhandled', async () => {
     const memory = await open();
     const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     onTestFinished(() => {
@@ -212,11 +219,11 @@ describe('[2.1] reads', () => {
       const many = testTool.rejectionOf(products.readMany(['1', '2']));
       await testTool.settle();
       fail(new Error('single down'));
-      expect(await many).toBeInstanceOf(Error);
-      expect(await single).toBeInstanceOf(Error);
-      expect(s.loads).toEqual(['2']);
+      assert.ok((await many) instanceof Error);
+      assert.ok((await single) instanceof Error);
+      testMatch.same(s.loads, ['2']);
       await testTool.settle(10);
-      expect(unhandled).toEqual([]);
+      testMatch.same(unhandled, []);
     } finally {
       process.off('unhandledRejection', onUnhandled);
     }
@@ -224,7 +231,7 @@ describe('[2.1] reads', () => {
 });
 
 describe('[2.2] writes', () => {
-  it('[2.2.1] forget drops a value and an entry of not found alike', async () => {
+  test('[2.2.1] forget drops a value and an entry of not found alike', async () => {
     await open();
     const s = source();
     const products = new CacheAside<Product>({ name: 'product', load: s.load });
@@ -233,10 +240,10 @@ describe('[2.2] writes', () => {
     await products.forget(['1', '9']);
     await products.read('1');
     await products.read('9');
-    expect(s.loads).toEqual(['1', '9', '1', '9']);
+    testMatch.same(s.loads, ['1', '9', '1', '9']);
   });
 
-  it('[2.2.2] a forget during a load keeps the old value out, and later reads do not join that load', async () => {
+  test('[2.2.2] a forget during a load keeps the old value out, and later reads do not join that load', async () => {
     await open();
     let version = 1;
     const gates: (() => void)[] = [];
@@ -254,21 +261,21 @@ describe('[2.2] writes', () => {
     await products.forget(['1']);
     const fresh = products.read('1');
     await testTool.settle();
-    expect(gates).toHaveLength(2);
+    assert.equal(gates.length, 2);
     gates.forEach((g) => {
       g();
     });
-    expect((await old)?.version).toBe(1);
-    expect((await fresh)?.version).toBe(2);
+    assert.equal((await old)?.version, 1);
+    assert.equal((await fresh)?.version, 2);
     const next = products.read('1');
     await testTool.settle();
     gates.slice(2).forEach((g) => {
       g();
     });
-    expect((await next)?.version).toBe(2);
+    assert.equal((await next)?.version, 2);
   });
 
-  it('[2.2.3] values keep Date and bigint by default, and serialize / deserialize replace the codec', async () => {
+  test('[2.2.3] values keep Date and bigint by default, and serialize / deserialize replace the codec', async () => {
     const memory = await open();
     const at = new Date('2026-01-02T03:04:05.000Z');
     const rows = new CacheAside<{ at: Date; amount: bigint; list: Date[] }>({
@@ -277,9 +284,9 @@ describe('[2.2] writes', () => {
     });
     await rows.read('1');
     const cached = await rows.read('1');
-    expect(cached?.at).toEqual(at);
-    expect(cached?.amount).toBe(12345678901234567890n);
-    expect(cached?.list[0]).toEqual(at);
+    testMatch.same(cached?.at, at);
+    assert.equal(cached?.amount, 12345678901234567890n);
+    testMatch.same(cached.list[0], at);
     const upper = new CacheAside<string>({
       name: 'upper',
       load: () => Promise.resolve('abc'),
@@ -287,19 +294,19 @@ describe('[2.2] writes', () => {
       deserialize: (t) => JSON.parse(t) as string,
     });
     await upper.read('1');
-    expect(await memory.get('upper:@:{1}')).toBe('"ABC"');
-    expect(await upper.read('1')).toBe('ABC');
+    assert.equal(await memory.get('upper:@:{1}'), '"ABC"');
+    assert.equal(await upper.read('1'), 'ABC');
     const bang = new CacheAside<string>({
       name: 'bang',
       load: () => Promise.resolve('x'),
       serialize: () => '!x',
     });
-    await expect(bang.read('1')).rejects.toThrow(DeveloperError);
+    await assert.rejects(bang.read('1'), DeveloperError);
   });
 });
 
 describe('[2.3] links', () => {
-  it('[2.3.1] a secondary key leads to the id, keeps the value once, and has no entry of not found', async () => {
+  test('[2.3.1] a secondary key leads to the id, keeps the value once, and has no entry of not found', async () => {
     await open();
     const s = source();
     const products = new CacheAside<Product>({
@@ -308,35 +315,37 @@ describe('[2.3] links', () => {
       idOf: (p) => p.id,
       links: { code: { load: s.byCode, keyOf: (p) => p.code } },
     });
-    expect(await products.readBy('code', 'ABC')).toEqual({ id: '1', code: 'ABC' });
-    expect(await products.readBy('code', 'ABC')).toEqual({ id: '1', code: 'ABC' });
-    expect(await products.read('1')).toEqual({ id: '1', code: 'ABC' });
-    expect(await products.readBy('code', 'XYZ')).toBeUndefined();
+    testMatch.same(await products.readBy('code', 'ABC'), { id: '1', code: 'ABC' });
+    testMatch.same(await products.readBy('code', 'ABC'), { id: '1', code: 'ABC' });
+    testMatch.same(await products.read('1'), { id: '1', code: 'ABC' });
+    assert.equal(await products.readBy('code', 'XYZ'), undefined);
     STORE = new Map([...STORE, ['3', { id: '3', code: 'XYZ' }]]);
-    expect(await products.readBy('code', 'XYZ')).toEqual({ id: '3', code: 'XYZ' });
-    expect(s.loads).toEqual(['code=ABC', 'code=XYZ', 'code=XYZ']);
+    testMatch.same(await products.readBy('code', 'XYZ'), { id: '3', code: 'XYZ' });
+    testMatch.same(s.loads, ['code=ABC', 'code=XYZ', 'code=XYZ']);
     STORE.delete('3');
   });
 
-  it('[2.3.2] a wrong name, a TTL that is not whole seconds, links without idOf and an unknown link are developer errors', async () => {
+  test('[2.3.2] a wrong name, a TTL that is not whole seconds, links without idOf and an unknown link are developer errors', async () => {
     const s = source();
-    expect(() => new CacheAside({ name: 'Product', load: s.load })).toThrow(DeveloperError);
-    expect(() => new CacheAside({ name: 'product', load: s.load, ttlSeconds: 0.5 })).toThrow(
+    assert.throws(() => new CacheAside({ name: 'Product', load: s.load }), DeveloperError);
+    assert.throws(
+      () => new CacheAside({ name: 'product', load: s.load, ttlSeconds: 0.5 }),
       DeveloperError,
     );
-    expect(
+    assert.throws(
       () =>
         new CacheAside<Product>({
           name: 'product',
           load: s.load,
           links: { code: { load: s.byCode, keyOf: (p) => p.code } },
         }),
-    ).toThrow(DeveloperError);
+      DeveloperError,
+    );
     const products = new CacheAside<Product>({ name: 'product', load: s.load });
-    await expect(products.readBy('email', 'x@y')).rejects.toThrow(DeveloperError);
+    await assert.rejects(products.readBy('email', 'x@y'), DeveloperError);
   });
 
-  it('[2.3.3] after a change of the code, forget by id is enough: the old code leads nowhere', async () => {
+  test('[2.3.3] after a change of the code, forget by id is enough: the old code leads nowhere', async () => {
     await open();
     const s = source();
     const products = new CacheAside<Product>({
@@ -348,12 +357,12 @@ describe('[2.3] links', () => {
     await products.readBy('code', 'DEF');
     STORE = new Map([...STORE, ['2', { id: '2', code: 'GHI' }]]);
     await products.forget(['2']);
-    expect(await products.readBy('code', 'DEF')).toBeUndefined();
-    expect(await products.readBy('code', 'GHI')).toEqual({ id: '2', code: 'GHI' });
+    assert.equal(await products.readBy('code', 'DEF'), undefined);
+    testMatch.same(await products.readBy('code', 'GHI'), { id: '2', code: 'GHI' });
     STORE.set('2', { id: '2', code: 'DEF' });
   });
 
-  it('[2.3.4] the reference of an id keeps its links, and forget drops them with the value', async () => {
+  test('[2.3.4] the reference of an id keeps its links, and forget drops them with the value', async () => {
     const memory = await open();
     const s = source();
     const products = new CacheAside<Product>({
@@ -363,17 +372,17 @@ describe('[2.3] links', () => {
       links: { code: { load: s.byCode, keyOf: (p) => p.code } },
     });
     await products.readBy('code', 'ABC');
-    expect(await memory.get('product:#code:ABC')).toBe('t:product:@:{1}');
-    expect(await memory.members('product:$:{1}')).toEqual(['t:product:#code:ABC']);
+    assert.equal(await memory.get('product:#code:ABC'), 't:product:@:{1}');
+    testMatch.same(await memory.members('product:$:{1}'), ['t:product:#code:ABC']);
     await products.forget(['1']);
-    expect(await memory.get('product:#code:ABC')).toBeUndefined();
-    expect(await memory.get('product:@:{1}')).toBeUndefined();
-    expect(await memory.members('product:$:{1}')).toEqual([]);
+    assert.equal(await memory.get('product:#code:ABC'), undefined);
+    assert.equal(await memory.get('product:@:{1}'), undefined);
+    testMatch.same(await memory.members('product:$:{1}'), []);
   });
 });
 
 describe('[2.4] a slow cache', () => {
-  it('[2.4.1] a read that runs out of its time is a miss: the source answers', async () => {
+  test('[2.4.1] a read that runs out of its time is a miss: the source answers', async () => {
     const memory = CacheMemory.create().configure({ prefix: 't', commandTimeoutMs: 50 }).attach();
     await memory.connect();
     const never = (): Promise<never> => new Promise<never>(() => undefined);
@@ -385,8 +394,8 @@ describe('[2.4] a slow cache', () => {
     const s = source();
     const products = new CacheAside<Product>({ name: 'product', load: s.load, idOf: (p) => p.id });
     const startedAt = Date.now();
-    expect(await products.read('1')).toEqual({ id: '1', code: 'ABC' });
-    expect(s.loads).toEqual(['1']);
-    expect(Date.now() - startedAt).toBeLessThan(1000);
+    testMatch.same(await products.read('1'), { id: '1', code: 'ABC' });
+    testMatch.same(s.loads, ['1']);
+    assert.ok(Date.now() - startedAt < 1000);
   });
 });

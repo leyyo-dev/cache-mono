@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { CacheTimeoutError, CacheTopologyItems, CacheUnavailableError } from '@leyyo/cache';
 import en from '../src/assets/i18n/en.json' with { type: 'json' };
 
@@ -6,17 +7,17 @@ import en from '../src/assets/i18n/en.json' with { type: 'json' };
 const texts = en as Record<string, Record<string, string> | undefined>;
 
 describe('[4.1] en texts', () => {
-  it('[4.1.1] every error class has a text', () => {
+  test('[4.1.1] every error class has a text', () => {
     const errors = texts['leyyo.cache.error'] ?? {};
     for (const cls of [CacheUnavailableError, CacheTimeoutError]) {
-      expect(errors[cls.name], cls.name).toBeTypeOf('string');
+      assert.equal(typeof errors[cls.name], 'string', cls.name);
     }
   });
 
-  it('[4.1.2] every value of CacheTopology has a text', () => {
+  test('[4.1.2] every value of CacheTopology has a text', () => {
     const values = texts['leyyo.cache.CacheTopology'] ?? {};
     for (const value of CacheTopologyItems) {
-      expect(values[value], value).toBeTypeOf('string');
+      assert.equal(typeof values[value], 'string', value);
     }
   });
 });

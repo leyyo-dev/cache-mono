@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { testTool } from '@leyyo/core/testing';
 import { config, ConfigLoadError, DeveloperError } from '@leyyo/core';
 import { cache } from '@leyyo/cache';
@@ -10,33 +11,33 @@ afterEach(() => {
 });
 
 describe('[3.1] setup without a server', () => {
-  it('[3.1.1] the client does not exist before connecting', () => {
+  test('[3.1.1] the client does not exist before connecting', () => {
     const mc = CacheMemcached.create('early')
       .configure({ server: '127.0.0.1:1', prefix: 't' })
       .attach();
-    expect(mc.isConnected).toBe(false);
-    expect(() => mc.native).toThrow(DeveloperError);
+    assert.equal(mc.isConnected, false);
+    assert.throws(() => mc.native, DeveloperError);
   });
 
-  it('[3.1.2] connecting with its config but without CACHE_MEMCACHED_SERVER is a config error', async () => {
+  test('[3.1.2] connecting with its config but without CACHE_MEMCACHED_SERVER is a config error', async () => {
     config.load({ sources: [testTool.source()] });
     const mc = CacheMemcached.create().configure(CACHE_MEMCACHED_CONFIG).attach();
-    await expect(mc.connect()).rejects.toThrow(ConfigLoadError);
+    await assert.rejects(mc.connect(), ConfigLoadError);
   });
 
-  it('[3.1.3] closing a connection that never opened does nothing', async () => {
+  test('[3.1.3] closing a connection that never opened does nothing', async () => {
     const mc = CacheMemcached.create('idle')
       .configure({ server: '127.0.0.1:1', prefix: 't' })
       .attach();
-    await expect(mc.close()).resolves.toBeUndefined();
+    await assert.doesNotReject(mc.close());
   });
 
-  it('[3.1.4] a server that does not answer fails the connect and leaves no client', async () => {
+  test('[3.1.4] a server that does not answer fails the connect and leaves no client', async () => {
     const mc = CacheMemcached.create('down')
       .configure({ server: '127.0.0.1:1', prefix: 't' })
       .native({ connectTimeout: 500, cmdTimeout: 500 })
       .attach();
-    await expect(mc.connect()).rejects.toThrow();
-    expect(mc.isConnected).toBe(false);
+    await assert.rejects(mc.connect());
+    assert.equal(mc.isConnected, false);
   });
 });

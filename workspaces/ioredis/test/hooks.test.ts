@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { testTool } from '@leyyo/core/testing';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { sourceHookTool } from '@leyyo/core';
 import { cache, type CacheSettings, type SourceOpened } from '@leyyo/cache';
 import {
@@ -44,13 +45,13 @@ afterEach(() => {
 });
 
 describe('[4.1] hooks', () => {
-  it('[4.1.1] the URL of the config, a secret, arrives as a digest, never in clear', async () => {
+  test('[4.1.1] the URL of the config, a secret, arrives as a digest, never in clear', async () => {
     const got: SourceOpened[] = [];
     cache.hook({ opened: (e) => void got.push(e) }, { digestKey: KEY });
     const item = OfflineIoredis.create().configure({ url: URL, prefix: 'app' }).attach();
     await item.connect();
     await testTool.settle();
-    expect(got[0]).toMatchObject({
+    testMatch.like(got[0], {
       area: 'cache',
       tech: 'ioredis',
       name: 'main',
@@ -58,8 +59,8 @@ describe('[4.1] hooks', () => {
       hasNative: false,
       fields: { prefix: 'app' },
     });
-    expect(got[0]?.fields['url']).toEqual(sourceHookTool.digest(URL, KEY));
-    expect(JSON.stringify(got[0])).not.toContain('Fener77');
+    testMatch.same(got[0]?.fields['url'], sourceHookTool.digest(URL, KEY));
+    assert.ok(!JSON.stringify(got[0]).includes('Fener77'));
     await item.close();
   });
 });

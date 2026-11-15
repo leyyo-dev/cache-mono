@@ -1,5 +1,6 @@
 import { createServer, type Server, type Socket } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { testTool } from '@leyyo/core/testing';
 import { config, ServiceUnavailableError } from '@leyyo/core';
 import { cache, CacheTimeoutError } from '@leyyo/cache';
@@ -70,9 +71,9 @@ afterEach(async () => {
 });
 
 describe('[5.1] command timeout', () => {
-  it('[5.1.1] CACHE_MEMCACHED_COMMAND_TIMEOUT_MS is 2000 by default and read from the config', () => {
+  test('[5.1.1] CACHE_MEMCACHED_COMMAND_TIMEOUT_MS is 2000 by default and read from the config', () => {
     config.load({ sources: [testTool.source({ CACHE_MEMCACHED_SERVER: '127.0.0.1:1' })] });
-    expect(config.get(CacheMemcachedConfig).commandTimeoutMs).toBe(2000);
+    assert.equal(config.get(CacheMemcachedConfig).commandTimeoutMs, 2000);
     config.$testReset();
     config.load({
       sources: [
@@ -82,21 +83,21 @@ describe('[5.1] command timeout', () => {
         }),
       ],
     });
-    expect(config.get(CacheMemcachedConfig).commandTimeoutMs).toBe(150);
+    assert.equal(config.get(CacheMemcachedConfig).commandTimeoutMs, 150);
   });
 
-  it('[5.1.2] a command on a lost server fails in time with CacheTimeoutError, not unavailable', async () => {
+  test('[5.1.2] a command on a lost server fails in time with CacheTimeoutError, not unavailable', async () => {
     const server = await serverOf();
     const memcached = CacheMemcached.create('lost')
       .configure({ server: server.address, prefix: 't', commandTimeoutMs: 200 })
       .attach();
     await memcached.connect();
-    expect(await memcached.get('a')).toBeUndefined();
+    assert.equal(await memcached.get('a'), undefined);
     server.lose();
     const startedAt = Date.now();
     const error = await testTool.rejectionOf(() => memcached.get('a'));
-    expect(error).toBeInstanceOf(CacheTimeoutError);
-    expect(error).not.toBeInstanceOf(ServiceUnavailableError);
-    expect(Date.now() - startedAt).toBeLessThan(1500);
+    assert.ok(error instanceof CacheTimeoutError);
+    assert.ok(!(error instanceof ServiceUnavailableError));
+    assert.ok(Date.now() - startedAt < 1500);
   });
 });

@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { testTool } from '@leyyo/core/testing';
 import { config, ConfigLoadError, ServiceUnavailableError } from '@leyyo/core';
 import { cache, CacheTimeoutError } from '@leyyo/cache';
@@ -27,9 +28,9 @@ afterEach(async () => {
 });
 
 describe('[8.1] command timeout', () => {
-  it('[8.1.1] CACHE_IOREDIS_COMMAND_TIMEOUT_MS is 2000 by default and read from the config', () => {
+  test('[8.1.1] CACHE_IOREDIS_COMMAND_TIMEOUT_MS is 2000 by default and read from the config', () => {
     config.load({ sources: [testTool.source({ CACHE_IOREDIS_URL: 'redis://127.0.0.1:1' })] });
-    expect(config.get(CacheIoredisConfig).commandTimeoutMs).toBe(2000);
+    assert.equal(config.get(CacheIoredisConfig).commandTimeoutMs, 2000);
     config.$testReset();
     config.load({
       sources: [
@@ -39,10 +40,10 @@ describe('[8.1] command timeout', () => {
         }),
       ],
     });
-    expect(config.get(CacheIoredisConfig).commandTimeoutMs).toBe(150);
+    assert.equal(config.get(CacheIoredisConfig).commandTimeoutMs, 150);
   });
 
-  it('[8.1.2] a wrong CACHE_IOREDIS_COMMAND_TIMEOUT_MS is a config error', async () => {
+  test('[8.1.2] a wrong CACHE_IOREDIS_COMMAND_TIMEOUT_MS is a config error', async () => {
     config.load({
       sources: [
         testTool.source({
@@ -52,35 +53,35 @@ describe('[8.1] command timeout', () => {
       ],
     });
     const redis = CacheIoredis.create().configure(CACHE_IOREDIS_CONFIG).attach();
-    await expect(redis.connect()).rejects.toThrow(ConfigLoadError);
+    await assert.rejects(redis.connect(), ConfigLoadError);
   });
 
-  it('[8.1.3] a command on a lost server fails in time with CacheTimeoutError, not unavailable', async () => {
+  test('[8.1.3] a command on a lost server fails in time with CacheTimeoutError, not unavailable', async () => {
     const server = await serverOf();
     const redis = CacheIoredis.create('lost')
       .configure({ url: server.url, prefix: 't', commandTimeoutMs: 200 })
       .attach();
     await redis.connect();
-    expect(await redis.get('a')).toBeUndefined();
+    assert.equal(await redis.get('a'), undefined);
     server.lose();
     const startedAt = Date.now();
     const error = await testTool.rejectionOf(() => redis.get('a'));
-    expect(error).toBeInstanceOf(CacheTimeoutError);
-    expect(error).not.toBeInstanceOf(ServiceUnavailableError);
-    expect(Date.now() - startedAt).toBeLessThan(1500);
+    assert.ok(error instanceof CacheTimeoutError);
+    assert.ok(!(error instanceof ServiceUnavailableError));
+    assert.ok(Date.now() - startedAt < 1500);
   });
 
-  it('[8.1.4] the ping of a lost server is bounded too', async () => {
+  test('[8.1.4] the ping of a lost server is bounded too', async () => {
     const server = await serverOf();
     const redis = CacheIoredis.create('ping')
       .configure({ url: server.url, prefix: 't', commandTimeoutMs: 200 })
       .attach();
     await redis.connect();
     server.lose();
-    await expect(redis.ping()).rejects.toThrow(CacheTimeoutError);
+    await assert.rejects(redis.ping(), CacheTimeoutError);
   });
 
-  it('[8.1.5] after a timeout the socket is dropped and the next command is answered', async () => {
+  test('[8.1.5] after a timeout the socket is dropped and the next command is answered', async () => {
     const server = await serverOf();
     const redis = CacheIoredis.create('replaced')
       .configure({ url: server.url, prefix: 't', commandTimeoutMs: 200 })
@@ -88,30 +89,36 @@ describe('[8.1] command timeout', () => {
     await redis.connect();
     const before = server.connections;
     server.lose();
-    await expect(redis.get('a')).rejects.toThrow(CacheTimeoutError);
-    await expect.poll(() => server.connections, { timeout: 2000 }).toBeGreaterThan(before);
-    await expect
-      .poll(() =>
-        redis.get('a').then(
+    await assert.rejects(redis.get('a'), CacheTimeoutError);
+    await vi.waitFor(
+      () => {
+        assert.ok(server.connections > before);
+      },
+      { timeout: 2000 },
+    );
+    await vi.waitFor(async () => {
+      assert.equal(
+        await redis.get('a').then(
           () => 'answered',
           () => 'failed',
         ),
-      )
-      .toBe('answered');
+        'answered',
+      );
+    });
   });
 
-  it('[8.1.6] opening on a server that never answers fails in time', async () => {
+  test('[8.1.6] opening on a server that never answers fails in time', async () => {
     const server = await serverOf({ silent: true });
     const redis = CacheIoredis.create('silent')
       .configure({ url: server.url, prefix: 't', commandTimeoutMs: 200 })
       .native({ connectTimeout: 200 })
       .attach();
     const startedAt = Date.now();
-    await expect(redis.connect()).rejects.toThrow(CacheTimeoutError);
-    expect(Date.now() - startedAt).toBeLessThan(1500);
+    await assert.rejects(redis.connect(), CacheTimeoutError);
+    assert.ok(Date.now() - startedAt < 1500);
   });
 
-  it('[8.1.7] 0 turns the timeout off', async () => {
+  test('[8.1.7] 0 turns the timeout off', async () => {
     const server = await serverOf();
     const redis = CacheIoredis.create('off')
       .configure({ url: server.url, prefix: 't', commandTimeoutMs: 0 })
@@ -129,7 +136,7 @@ describe('[8.1] command timeout', () => {
         }, 400),
       ),
     ]);
-    expect(result).toBe('waiting');
+    assert.equal(result, 'waiting');
     // Without a limit, closing waits for that answer too: the client is destroyed instead.
     (redis.native as Redis).disconnect();
   });

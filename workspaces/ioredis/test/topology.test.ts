@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
-import { describe, expect, it } from 'vitest';
-import { testTool } from '@leyyo/core/testing';
+import { describe, test } from 'vitest';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { DeveloperError } from '@leyyo/core';
 import { CacheIoredis } from '@leyyo/cache-ioredis';
 
@@ -12,7 +12,7 @@ const servers = { single: env['url'], cluster: env['clusterUrl'], proxy: env['pr
 describe.skipIf(Object.values(servers).some((u) => u === undefined))(
   '[7.1] the server of a connection set up as one server',
   () => {
-    it('[7.1.1] a single server opens; a cluster node and a proxy are developer errors', async () => {
+    test('[7.1.1] a single server opens; a cluster node and a proxy are developer errors', async () => {
       const ends: Record<string, string> = {};
       for (const [kind, url] of Object.entries(servers)) {
         const live = CacheIoredis.create(`topology-${kind}`)
@@ -28,7 +28,7 @@ describe.skipIf(Object.values(servers).some((u) => u === undefined))(
           await live.close();
         }
       }
-      expect(ends).toEqual({
+      testMatch.same(ends, {
         single: 'open',
         cluster: 'leyyo.cache.ioredis.wrong-topology:cluster',
         proxy: 'leyyo.cache.ioredis.wrong-topology:proxy',

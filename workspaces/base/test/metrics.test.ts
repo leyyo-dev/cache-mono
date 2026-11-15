@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import { MetricsService } from '@leyyo/app-infra';
@@ -12,7 +13,7 @@ afterEach(() => {
 });
 
 describe('[7.1] metrics', () => {
-  it('[7.1.1] requests are counted by operation and result, and timed', async () => {
+  test('[7.1.1] requests are counted by operation and result, and timed', async () => {
     config.load({ sources: [testTool.source()] });
     const service = new MetricsService();
     cacheMetrics.attach(service);
@@ -25,15 +26,21 @@ describe('[7.1] metrics', () => {
     await main.getMany(['a', 'b', 'c']);
     await main.delete(['a']);
     await main.close();
-    await expect(main.get('a')).rejects.toBeInstanceOf(CacheUnavailableError);
+    await assert.rejects(main.get('a'), CacheUnavailableError);
     const text = await service.render();
-    expect(text).toContain('cache_requests_total{connection="main",op="set",result="ok"} 1');
-    expect(text).toContain('cache_requests_total{connection="main",op="get",result="hit"} 1');
-    expect(text).toContain('cache_requests_total{connection="main",op="get",result="miss"} 1');
-    expect(text).toContain('cache_requests_total{connection="main",op="get",result="error"} 1');
-    expect(text).toContain('cache_requests_total{connection="main",op="get-many",result="hit"} 1');
-    expect(text).toContain('cache_requests_total{connection="main",op="get-many",result="miss"} 2');
-    expect(text).toContain('cache_requests_total{connection="main",op="delete",result="ok"} 1');
-    expect(text).toContain('cache_operation_duration_seconds_count{connection="main",op="get"} 3');
+    assert.ok(text.includes('cache_requests_total{connection="main",op="set",result="ok"} 1'));
+    assert.ok(text.includes('cache_requests_total{connection="main",op="get",result="hit"} 1'));
+    assert.ok(text.includes('cache_requests_total{connection="main",op="get",result="miss"} 1'));
+    assert.ok(text.includes('cache_requests_total{connection="main",op="get",result="error"} 1'));
+    assert.ok(
+      text.includes('cache_requests_total{connection="main",op="get-many",result="hit"} 1'),
+    );
+    assert.ok(
+      text.includes('cache_requests_total{connection="main",op="get-many",result="miss"} 2'),
+    );
+    assert.ok(text.includes('cache_requests_total{connection="main",op="delete",result="ok"} 1'));
+    assert.ok(
+      text.includes('cache_operation_duration_seconds_count{connection="main",op="get"} 3'),
+    );
   });
 });
