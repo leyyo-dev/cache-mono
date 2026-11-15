@@ -48,11 +48,18 @@ CacheMemcached.create('pages')
   .attach();
 ```
 
-| Key                      | Field                                   |
-| ------------------------ | --------------------------------------- |
-| `CACHE_MEMCACHED_SERVER` | `server`, `host:port`                   |
-| `CACHE_MEMCACHED_PREFIX` | `prefix`; the service name when missing |
+| Key                                  | Field                                      |
+| ------------------------------------ | ------------------------------------------ |
+| `CACHE_MEMCACHED_SERVER`             | `server`, `host:port`                      |
+| `CACHE_MEMCACHED_PREFIX`             | `prefix`; the service name when missing    |
+| `CACHE_MEMCACHED_COMMAND_TIMEOUT_MS` | `commandTimeoutMs`; 2000, `0` for no limit |
 
+- `CACHE_MEMCACHED_COMMAND_TIMEOUT_MS` (`commandTimeoutMs`, 2000 by default, `0` for no limit)
+  bounds every command: one without an answer by then fails with `CacheTimeoutError` (504), which
+  leaves the connection up and which cache-aside reads as a miss. Leyyo gives the same value to
+  memcache-client as `cmdTimeout` (5000 ms of its own when the limit is off), which then drops the
+  socket, so the next command connects again. Opening is bounded by `connectTimeout` (5000 ms of
+  memcache-client) plus the command timeout. TCP keepalive stays on, as memcache-client sets it.
 - memcache-client reads no variable of its own, so the keys have no aliases. The other options go
   to memcache-client through `.native(...)`; Leyyo sets `ignoreNotStored` and the lifetime of every
   write.
@@ -75,10 +82,11 @@ CacheMemcached.create('pages')
 
 ## Environment variables
 
-| Key                      | Type              | Default    | Secret | Aliases |
-| ------------------------ | ----------------- | ---------- | ------ | ------- |
-| `CACHE_MEMCACHED_SERVER` | text              | (required) |        |         |
-| `CACHE_MEMCACHED_PREFIX` | text \| undefined | (optional) |        |         |
+| Key                                  | Type              | Default    | Secret | Aliases |
+| ------------------------------------ | ----------------- | ---------- | ------ | ------- |
+| `CACHE_MEMCACHED_SERVER`             | text              | (required) |        |         |
+| `CACHE_MEMCACHED_PREFIX`             | text \| undefined | (optional) |        |         |
+| `CACHE_MEMCACHED_COMMAND_TIMEOUT_MS` | integer           | `2000`     |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

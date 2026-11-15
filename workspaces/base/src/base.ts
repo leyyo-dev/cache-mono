@@ -10,6 +10,7 @@ import {
   type HookSet,
 } from '@leyyo/core';
 import type { CacheTopology } from './cache-topology.ts';
+import { CacheTimeoutError } from './errors/cache-timeout.error.ts';
 import { CacheUnavailableError } from './errors/cache-unavailable.error.ts';
 import { cacheHooks, type CacheHook } from './hooks.ts';
 import { cacheMetrics, type CacheOp, type CacheResult } from './metrics.ts';
@@ -18,7 +19,20 @@ import { cacheMetrics, type CacheOp, type CacheResult } from './metrics.ts';
 export interface CacheOptions {
   /** Prefix of every key; the service name by default, so keys read `<service>:<key>`. */
   readonly prefix?: string | undefined;
+  /**
+   * The longest wait for one command, in milliseconds: a command without an answer by then fails
+   * with `CacheTimeoutError` (504), which cache-aside reads as a miss, so a lost server (a socket
+   * left half-open) never holds a request. `0` waits without a limit.
+   * `CACHE_DEFAULT_COMMAND_TIMEOUT_MS` (2000) when missing.
+   */
+  readonly commandTimeoutMs?: number | undefined;
 }
+
+/**
+ * The default of `commandTimeoutMs`: 2 seconds. A cache answers in a millisecond or two; the
+ * ceiling only stops waiting forever and leaves room for a busy server.
+ */
+export const CACHE_DEFAULT_COMMAND_TIMEOUT_MS = 2000;
 
 /** The TTL of a reference set written again by `removeMembers` (its own TTL is not known). */
 const REF_TTL_SECONDS = 600;
@@ -724,14 +738,76 @@ export abstract class CacheBase<
       throw error;
     }
     try {
-      const result = await call();
+      // A sweep sends many commands; its driver bounds each of them instead of the whole.
+      const result = await (op === 'deleteByPrefix' ? call() : this.timed(op, call));
       connection?.report();
       return result;
     } catch (e) {
       const error =
-        e instanceof BaseError ? e : CacheUnavailableError.from(e, { cache: this.name, op });
+        e instanceof BaseError
+          ? e
+          : this.isCommandTimeout(e)
+            ? CacheTimeoutError.from(e, { cache: this.name, op, timeoutMs: this.commandTimeoutMs })
+            : CacheUnavailableError.from(e, { cache: this.name, op });
       connection?.report(error);
       throw error;
     }
+  }
+
+  /**
+   * Whether an error of the driver's library is its own command timeout, which becomes
+   * `CacheTimeoutError` instead of `CacheUnavailableError`; only `CacheTimeoutError` itself by
+   * default.
+   */
+  protected isCommandTimeout(e: unknown): boolean {
+    return e instanceof CacheTimeoutError;
+  }
+
+  /**
+   * The command timeout of the connection (`commandTimeoutMs` of its options), in milliseconds;
+   * `0` is no limit.
+   */
+  protected get commandTimeoutMs(): number {
+    return this.resolved().commandTimeoutMs ?? CACHE_DEFAULT_COMMAND_TIMEOUT_MS;
+  }
+
+  /**
+   * Runs `work` within the command timeout: without an answer by then it fails with
+   * `CacheTimeoutError` and `commandTimedOut` is told; a late answer or failure of `work` is
+   * dropped. Drivers use it for the commands they send outside the public methods (a probe, a
+   * connect), with a longer `timeoutMs` where the work is longer than one command.
+   */
+  protected async timed<T>(
+    op: string,
+    work: () => Promise<T>,
+    timeoutMs: number = this.commandTimeoutMs,
+  ): Promise<T> {
+    const pending = work();
+    if (timeoutMs <= 0) {
+      return pending;
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const expired = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        // The command may still end; its result has no one to go to.
+        pending.catch(() => undefined);
+        this.commandTimedOut(op);
+        reject(new CacheTimeoutError({ cache: this.name, op, timeoutMs }));
+      }, timeoutMs);
+    });
+    try {
+      return await Promise.race([pending, expired]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Told when a command ran out of its time, before the caller gets `CacheTimeoutError`; a driver
+   * whose library never gives up on a lost socket replaces the connection here. Only logs at
+   * `debug` by default.
+   */
+  protected commandTimedOut(op: string): void {
+    log.debug('a cache command ran out of its time', { cache: this.name, op });
   }
 }

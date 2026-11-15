@@ -1,5 +1,5 @@
 import { Config, Field, Sealed, Secret } from '@leyyo/core';
-import type { CacheOptions } from '@leyyo/cache';
+import { CACHE_DEFAULT_COMMAND_TIMEOUT_MS, type CacheOptions } from '@leyyo/cache';
 
 /** The FQN of `CacheRedisConfig`, its token in `.configure(...)`. */
 export const CACHE_REDIS_CONFIG = 'leyyo.cache.redis.CacheRedisConfig';
@@ -21,4 +21,9 @@ export class CacheRedisConfig implements CacheRedisOptions {
   @Field('text') @Secret() @Sealed() url!: string;
   /** `CACHE_REDIS_PREFIX`: the prefix of every key; the service name when missing. */
   @Field('text | undefined') @Sealed() prefix: string | undefined;
+  /**
+   * `CACHE_REDIS_COMMAND_TIMEOUT_MS`: the longest wait for one command, 2000 by default; `0`
+   * waits without a limit. A tuning field: not sealed.
+   */
+  @Field('integer') commandTimeoutMs = CACHE_DEFAULT_COMMAND_TIMEOUT_MS;
 }

@@ -63,4 +63,10 @@ describe.skipIf(!isSet)('[4.1] memcached only', () => {
     await Promise.all(members.map((m) => mc.addToSet('race-set', [m], 60)));
     expect((await mc.members('race-set')).sort()).toEqual(members);
   });
+
+  it('[4.1.6] a set whose stored text is not JSON reads as missing, not as an error', async () => {
+    await mc.native.set(`${prefix}:broken-set`, '*["a",', { lifetime: 60 });
+    expect(await mc.members('broken-set')).toEqual([]);
+    expect(await mc.get('broken-set')).toBeUndefined();
+  });
 });

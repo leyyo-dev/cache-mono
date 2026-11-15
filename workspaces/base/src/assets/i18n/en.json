@@ -5,6 +5,7 @@
     "proxy": "Behind a proxy"
   },
   "leyyo.cache.error": {
-    "CacheUnavailableError": "Cache {{cache}} is unavailable ({{op}})"
+    "CacheUnavailableError": "Cache {{cache}} is unavailable ({{op}})",
+    "CacheTimeoutError": "Cache {{cache}} did not answer in {{timeoutMs}} ms ({{op}})"
   }
 }

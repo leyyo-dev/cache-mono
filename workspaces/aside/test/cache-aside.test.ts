@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { testTool } from '@leyyo/core/testing';
 import { DeveloperError } from '@leyyo/core';
 import { cache } from '@leyyo/cache';
@@ -144,6 +144,77 @@ describe('[2.1] reads', () => {
       fail(new Error('single down'));
       expect(await many).toBeInstanceOf(Error);
       expect(await single).toBeInstanceOf(Error);
+      await testTool.settle(10);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('[2.1.6] a kept text that cannot be read is a miss, with a warning, and the load replaces it', async () => {
+    const memory = await open();
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    onTestFinished(() => {
+      warned.mockRestore();
+    });
+    const s = source();
+    const products = new CacheAside<Product>({
+      name: 'product',
+      load: s.load,
+      loadMany: s.loadMany,
+      idOf: (p) => p.id,
+      links: { code: { load: s.byCode, keyOf: (p) => p.code } },
+    });
+    await memory.set('product:@:{1}', '{not json', 600);
+    expect(await products.read('1')).toEqual({ id: '1', code: 'ABC' });
+    expect(await products.read('1')).toEqual({ id: '1', code: 'ABC' });
+    await memory.set('product:@:{1}', '{not json', 600);
+    await memory.set('product:@:{2}', '{not json', 600);
+    const many = await products.readMany(['1', '2']);
+    expect(Object.fromEntries(many)).toEqual({
+      '1': { id: '1', code: 'ABC' },
+      '2': { id: '2', code: 'DEF' },
+    });
+    expect(await products.readBy('code', 'ABC')).toEqual({ id: '1', code: 'ABC' });
+    await memory.set('product:@:{1}', '{not json', 600);
+    expect(await products.readBy('code', 'ABC')).toEqual({ id: '1', code: 'ABC' });
+    expect(s.loads).toEqual(['1', '1,2', 'code=ABC', 'code=ABC']);
+    const lines = warned.mock.calls.map((c) => String(c[0])).join('');
+    expect(lines.split('a cached value cannot be read').length).toBe(5);
+  });
+
+  it('[2.1.7] a text that cannot be read next to a joined load that fails leaves no rejection unhandled', async () => {
+    const memory = await open();
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    onTestFinished(() => {
+      warned.mockRestore();
+    });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (e: unknown): void => {
+      unhandled.push(e);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      let fail: (e: Error) => void = () => undefined;
+      const s = source();
+      const products = new CacheAside<Product>({
+        name: 'product',
+        load: () =>
+          new Promise<Product | undefined>((_resolve, reject) => {
+            fail = reject;
+          }),
+        loadMany: s.loadMany,
+      });
+      const single = testTool.rejectionOf(products.read('1'));
+      await testTool.settle();
+      await memory.set('product:@:{2}', '{not json', 600);
+      // 1 joins the running load; 2 cannot be read and is loaded again.
+      const many = testTool.rejectionOf(products.readMany(['1', '2']));
+      await testTool.settle();
+      fail(new Error('single down'));
+      expect(await many).toBeInstanceOf(Error);
+      expect(await single).toBeInstanceOf(Error);
+      expect(s.loads).toEqual(['2']);
       await testTool.settle(10);
       expect(unhandled).toEqual([]);
     } finally {
@@ -298,5 +369,24 @@ describe('[2.3] links', () => {
     expect(await memory.get('product:#code:ABC')).toBeUndefined();
     expect(await memory.get('product:@:{1}')).toBeUndefined();
     expect(await memory.members('product:$:{1}')).toEqual([]);
+  });
+});
+
+describe('[2.4] a slow cache', () => {
+  it('[2.4.1] a read that runs out of its time is a miss: the source answers', async () => {
+    const memory = CacheMemory.create().configure({ prefix: 't', commandTimeoutMs: 50 }).attach();
+    await memory.connect();
+    const never = (): Promise<never> => new Promise<never>(() => undefined);
+    // A server lost without a reset: no answer ever comes.
+    Object.assign(memory as unknown as Record<string, unknown>, {
+      readOne: never,
+      readMany: never,
+    });
+    const s = source();
+    const products = new CacheAside<Product>({ name: 'product', load: s.load, idOf: (p) => p.id });
+    const startedAt = Date.now();
+    expect(await products.read('1')).toEqual({ id: '1', code: 'ABC' });
+    expect(s.loads).toEqual(['1']);
+    expect(Date.now() - startedAt).toBeLessThan(1000);
   });
 });

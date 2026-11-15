@@ -50,11 +50,20 @@ CacheIoredis.create('sessions')
   .attach();
 ```
 
-| Key                    | Field                                               |
-| ---------------------- | --------------------------------------------------- |
-| `CACHE_IOREDIS_URL`    | `url`, `redis://user:password@host:6379/0` (secret) |
-| `CACHE_IOREDIS_PREFIX` | `prefix`; the service name when missing             |
+| Key                                | Field                                               |
+| ---------------------------------- | --------------------------------------------------- |
+| `CACHE_IOREDIS_URL`                | `url`, `redis://user:password@host:6379/0` (secret) |
+| `CACHE_IOREDIS_PREFIX`             | `prefix`; the service name when missing             |
+| `CACHE_IOREDIS_COMMAND_TIMEOUT_MS` | `commandTimeoutMs`; 2000, `0` for no limit          |
 
+- `CACHE_IOREDIS_COMMAND_TIMEOUT_MS` (`commandTimeoutMs`, 2000 by default, `0` for no limit) bounds
+  every command: one without an answer by then fails with `CacheTimeoutError` (504), which leaves
+  the connection up and which cache-aside reads as a miss. Leyyo gives the same value to ioredis as
+  `commandTimeout` and `socketTimeout`: a socket that holds commands and gets no data for that long
+  (a server lost without a reset) is destroyed and ioredis connects again, instead of waiting until
+  the system gives up (about 15 minutes). A connect and the probe of the server are bounded by
+  `connectTimeout` (10000 ms of ioredis) plus the command timeout. TCP keepalive stays on, as
+  ioredis sets it (`keepAlive`, first probe after 30 s).
 - Its keys are not `CACHE_REDIS_*`, so both Redis drivers can be loaded in one process. The URL is a
   secret, so it has no alias.
 - `.native(...)` takes the options of ioredis as they are. Leyyo sets `lazyConnect` (the connection
@@ -90,10 +99,11 @@ cache's unavailable error, as before.
 
 ## Environment variables
 
-| Key                    | Type              | Default    | Secret | Aliases |
-| ---------------------- | ----------------- | ---------- | ------ | ------- |
-| `CACHE_IOREDIS_URL`    | text              | (required) | secret |         |
-| `CACHE_IOREDIS_PREFIX` | text \| undefined | (optional) |        |         |
+| Key                                | Type              | Default    | Secret | Aliases |
+| ---------------------------------- | ----------------- | ---------- | ------ | ------- |
+| `CACHE_IOREDIS_URL`                | text              | (required) | secret |         |
+| `CACHE_IOREDIS_PREFIX`             | text \| undefined | (optional) |        |         |
+| `CACHE_IOREDIS_COMMAND_TIMEOUT_MS` | integer           | `2000`     |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

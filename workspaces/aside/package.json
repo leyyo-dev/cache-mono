@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cache-aside",
-  "version": "4.1.43",
+  "version": "4.1.44",
   "description": "Cache-aside over a Leyyo cache: reads through the cache with negative entries, one load per key at a time, and the invalidation of writes",
   "keywords": [
     "leyyo",

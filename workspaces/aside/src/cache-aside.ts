@@ -1,5 +1,5 @@
-import { DeveloperError, logger } from '@leyyo/core';
-import { cache, CacheUnavailableError, type CacheBase } from '@leyyo/cache';
+import { BaseError, DeveloperError, logger } from '@leyyo/core';
+import { cache, CacheTimeoutError, CacheUnavailableError, type CacheBase } from '@leyyo/cache';
 
 /** What a cache-aside is made of: where it keeps its values, how it loads them, how long. */
 export interface CacheAsideOptions<T> {
@@ -197,9 +197,11 @@ export class CacheAside<T> {
    */
   async read(id: string): Promise<T | undefined> {
     const connection = cache.get(this._options.cache);
-    const cached = await this._get(connection, this._key(id));
-    if (cached !== undefined) {
-      return this._decode(cached);
+    const key = this._key(id);
+    const cached = await this._get(connection, key);
+    const decoded = cached === undefined ? undefined : this._decode(key, cached);
+    if (decoded !== undefined) {
+      return decoded.value;
     }
     return this._loadOne(connection, id);
   }
@@ -221,9 +223,11 @@ export class CacheAside<T> {
     const rest: string[] = [];
     unique.forEach((id, index) => {
       const value = cached[index];
+      // A text that cannot be read is a miss, like no text.
+      const decoded = value === undefined ? undefined : this._decode(this._key(id), value);
       const running = this._flights.get(id);
-      if (value !== undefined) {
-        result.set(id, this._decode(value));
+      if (decoded !== undefined) {
+        result.set(id, decoded.value);
       } else if (running !== undefined) {
         waiting.push(
           running.then((v) => {
@@ -278,7 +282,8 @@ export class CacheAside<T> {
     // A link whose value is gone is removed on the way.
     const linked = await this._follow(connection, linkKey);
     if (linked !== undefined) {
-      const value = this._decode(linked);
+      // A value that cannot be read leaves the link stale too: it is loaded again.
+      const value = this._decode(linkKey, linked)?.value;
       if (value !== undefined && spec.keyOf(value) === key) {
         return value;
       }
@@ -344,10 +349,10 @@ export class CacheAside<T> {
         ),
       ]);
     } catch (e) {
-      if (!(e instanceof CacheUnavailableError)) {
+      if (!(e instanceof CacheUnavailableError || e instanceof CacheTimeoutError)) {
         throw e;
       }
-      log.warn('cache unavailable, forget skipped; entries end with their TTL', e, {
+      log.warn('cache unavailable or slow, forget skipped; entries end with their TTL', e, {
         name: this.name,
         ids: ids.length,
       });
@@ -415,14 +420,28 @@ export class CacheAside<T> {
     return spec;
   }
 
-  private _decode(value: string): T | undefined {
-    if (value === MISSING) {
-      return undefined;
+  /**
+   * The value of a kept text, `{ value: undefined }` for "not found"; `undefined`, with a warning,
+   * for a text that cannot be read (corrupt, or written by something else), which is a miss: the
+   * loader runs and its answer replaces the text.
+   */
+  private _decode(key: string, text: string): { value: T | undefined } | undefined {
+    if (text === MISSING) {
+      return { value: undefined };
     }
     const deserialize = this._options.deserialize;
-    return deserialize === undefined
-      ? (cacheAsideCodec.deserialize(value) as T)
-      : deserialize(value);
+    try {
+      return {
+        value:
+          deserialize === undefined ? (cacheAsideCodec.deserialize(text) as T) : deserialize(text),
+      };
+    } catch (e) {
+      log.warn('a cached value cannot be read; it is loaded again', BaseError.cast(e), {
+        name: this.name,
+        key,
+      });
+      return undefined;
+    }
   }
 
   private _encode(value: T): string {
@@ -534,14 +553,14 @@ export class CacheAside<T> {
   }
 
   /**
-   * Runs a cache call; when the cache is unavailable, answers `fallback` instead, so the source is
-   * read (or the write is skipped). Every other error is thrown.
+   * Runs a cache call; when the cache is unavailable or did not answer in time, answers `fallback`
+   * instead, so the source is read (or the write is skipped). Every other error is thrown.
    */
   private async _unlessDown<R, F>(work: () => Promise<R>, fallback: F): Promise<R | F> {
     try {
       return await work();
     } catch (e) {
-      if (e instanceof CacheUnavailableError) {
+      if (e instanceof CacheUnavailableError || e instanceof CacheTimeoutError) {
         return fallback;
       }
       throw e;

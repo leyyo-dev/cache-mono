@@ -41,6 +41,9 @@ const MAX_KEY_BYTES = 250;
 const INVALID_KEY = /[\s\p{Cc}]/u;
 // Read-check-write rounds before a write that keeps losing to others gives up.
 const MAX_ATTEMPTS = 16;
+
+/** memcache-client's own limit for opening a socket when `.native(...)` sets none (its default). */
+const CONNECT_TIMEOUT_MS = 5000;
 // Replies memcache-client turns into errors; the driver expects them while checking and setting.
 const MISSES = new Set(['NOT_STORED', 'EXISTS', 'NOT_FOUND']);
 
@@ -109,15 +112,34 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
       return;
     }
     const { server } = this.resolved();
-    this.warnOwned(this._library, ['ignoreNotStored']);
-    const client = new MemcacheClient({ ...this._library, server, ignoreNotStored: false });
+    // memcache-client gives up on a command after `cmdTimeout` (5000 ms of its own) and drops the
+    // socket, so the next command connects again; it takes `commandTimeoutMs` when that is set.
+    const timeout = this.commandTimeoutMs;
+    const timeouts = timeout > 0 ? { cmdTimeout: timeout } : {};
+    this.warnOwned(this._library, ['ignoreNotStored', ...Object.keys(timeouts)]);
+    const client = new MemcacheClient({
+      ...this._library,
+      ...timeouts,
+      server,
+      ignoreNotStored: false,
+    });
     try {
-      await client.version();
+      await this.timed('connect', () => client.version(), this._connectTimeoutMs());
     } catch (e) {
       client.shutdown();
       throw e;
     }
     this._client = client;
+  }
+
+  /** The bound of a connect: memcache-client's connect timeout and one command. */
+  private _connectTimeoutMs(): number {
+    const command = this.commandTimeoutMs;
+    return command <= 0 ? 0 : (this._library.connectTimeout ?? CONNECT_TIMEOUT_MS) + command;
+  }
+
+  protected override isCommandTimeout(e: unknown): boolean {
+    return e instanceof Error && e.message === 'Command timeout';
   }
 
   /** Closes the connection. */
@@ -160,20 +182,20 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
     ttlSeconds: number,
   ): Promise<boolean> {
     const text = this._encode({ kind: 'value', value, revision });
-    const written = await this._update(key, ttlSeconds, (entry) => {
+    const isWritten = await this._update(key, ttlSeconds, (entry) => {
       const current = entry !== undefined && entry.kind !== 'set' ? entry.revision : undefined;
       return current !== undefined && current > revision ? undefined : text;
     });
     // Losing to other writers every time only leaves the value out of the cache.
-    return written === true;
+    return isWritten === true;
   }
 
   protected async writeRetired(key: string, revision: number, ttlSeconds: number): Promise<void> {
-    const written = await this._update(key, ttlSeconds, (entry) => {
+    const isWritten = await this._update(key, ttlSeconds, (entry) => {
       const current = entry !== undefined && entry.kind !== 'set' ? entry.revision : undefined;
       return this._encode({ kind: 'retired', revision: Math.max(current ?? revision, revision) });
     });
-    this._assertWritten(written, 'retire');
+    this._assertWritten(isWritten, 'retire');
   }
 
   protected async remove(keys: readonly string[]): Promise<number> {
@@ -191,11 +213,11 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
     members: readonly string[],
     ttlSeconds: number,
   ): Promise<void> {
-    const written = await this._update(key, ttlSeconds, (entry) => {
+    const isWritten = await this._update(key, ttlSeconds, (entry) => {
       const current = entry?.kind === 'set' ? entry.members : [];
       return this._encode({ kind: 'set', members: [...new Set([...current, ...members])] });
     });
-    this._assertWritten(written, 'addToSet');
+    this._assertWritten(isWritten, 'addToSet');
   }
 
   protected async readMembers(key: string): Promise<string[]> {
@@ -266,8 +288,8 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
     }
   }
 
-  private _assertWritten(written: boolean | undefined, op: string): void {
-    if (written === undefined) {
+  private _assertWritten(isWritten: boolean | undefined, op: string): void {
+    if (isWritten === undefined) {
       // Other writers kept changing the key.
       throw new CacheUnavailableError({ cache: this.name, op, attempts: MAX_ATTEMPTS });
     }
@@ -302,7 +324,14 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
       return { kind: 'value', value: text.slice(1) };
     }
     if (text.startsWith('*')) {
-      const members: unknown = JSON.parse(text.slice(1));
+      let members: unknown;
+      try {
+        members = JSON.parse(text.slice(1));
+      } catch {
+        // A set that is not JSON (cut short, or written by another client) reads as missing too;
+        // an error here would report the connection as unavailable.
+        return undefined;
+      }
       return Array.isArray(members) && members.every((m) => typeof m === 'string')
         ? { kind: 'set', members }
         : undefined;

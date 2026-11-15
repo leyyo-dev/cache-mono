@@ -92,7 +92,8 @@ await products.forget(['42']);
 - A link has no entry of "not found": a record added a moment ago, by another pod too, is found
   by its code at once. A link whose value no longer has its key (its reference lost while the
   cache was down) is dropped at the next read and loaded again.
-- An unavailable cache only costs a load: nothing is logged per call, the connection tells when it
+- An unavailable cache, or a command that runs out of its time (`CacheTimeoutError`, 2 s by
+  default, `commandTimeoutMs` of the connection), only costs a load: nothing is logged per call, the connection tells when it
   is lost and when it is back. A failing loader keeps nothing; the next read tries the source
   again.
 

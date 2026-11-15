@@ -1,5 +1,5 @@
 import { Config, Field, Sealed, Secret } from '@leyyo/core';
-import type { CacheOptions } from '@leyyo/cache';
+import { CACHE_DEFAULT_COMMAND_TIMEOUT_MS, type CacheOptions } from '@leyyo/cache';
 
 /** The FQN of `CacheIoredisConfig`, its token in `.configure(...)`. */
 export const CACHE_IOREDIS_CONFIG = 'leyyo.cache.ioredis.CacheIoredisConfig';
@@ -21,4 +21,9 @@ export class CacheIoredisConfig implements CacheIoredisOptions {
   @Field('text') @Secret() @Sealed() url!: string;
   /** `CACHE_IOREDIS_PREFIX`: the prefix of every key; the service name when missing. */
   @Field('text | undefined') @Sealed() prefix: string | undefined;
+  /**
+   * `CACHE_IOREDIS_COMMAND_TIMEOUT_MS`: the longest wait for one command, 2000 by default; `0`
+   * waits without a limit. A tuning field: not sealed.
+   */
+  @Field('integer') commandTimeoutMs = CACHE_DEFAULT_COMMAND_TIMEOUT_MS;
 }

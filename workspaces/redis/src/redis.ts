@@ -9,6 +9,7 @@ import {
 import {
   createClient,
   createCluster,
+  TimeoutError,
   type RedisClientOptions,
   type RedisClusterType,
   type RedisFunctions,
@@ -21,6 +22,9 @@ import { CacheRedisConfig, type CacheRedisOptions } from './config/redis.config.
 
 /** The keys `SCAN` looks at in one step of `deleteByPrefix`. */
 const SCAN_COUNT = 500;
+
+/** node-redis's own limit for opening a socket when `.native(...)` sets none (its default). */
+const CONNECT_TIMEOUT_MS = 5000;
 
 /** The client of node-redis. */
 export type RedisClient = ReturnType<typeof createClient>;
@@ -124,6 +128,8 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
   private readonly _singleServer: SingleServerUser | undefined;
   // Lost after it was ready: told once, and once again when it is back.
   private _isLost = false;
+  // A client is being connected to replace one whose command ran out of its time.
+  private _isReplacing = false;
 
   /** The setup of a Redis cache. */
   static create(name?: string): CacheRedisSetup {
@@ -189,7 +195,7 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
       delete defaults.url;
       const cluster = createCluster({
         rootNodes: [{ url }],
-        defaults: { ...defaults, disableOfflineQueue: true },
+        defaults: { ...defaults, ...this._commandOptions(), disableOfflineQueue: true },
       }) as unknown as RedisClusterClient;
       this._watch(
         cluster,
@@ -197,14 +203,30 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
         () => this._cluster === cluster,
       );
       this._cluster = cluster;
-      await cluster.connect();
+      try {
+        await this.timed('connect', () => cluster.connect(), this._connectTimeoutMs());
+      } catch (e) {
+        this._cluster = undefined;
+        cluster.destroy();
+        throw e;
+      }
       return;
     }
     if (this.topology === 'standalone') {
       await this._probe(url);
     }
+    const client = await this._connect(url);
+    this._client = client;
+  }
+
+  /**
+   * Creates and connects a client of one server (or of a proxy), within the connect timeout of
+   * the socket plus the command timeout; a client that does not get ready by then is destroyed.
+   */
+  private async _connect(url: string): Promise<RedisClient> {
     const client = createClient({
       ...this._library,
+      ...this._commandOptions(),
       url,
       disableOfflineQueue: true,
       // A proxy knows neither HELLO (RESP3) nor CLIENT SETINFO, which node-redis sends when it
@@ -216,8 +238,89 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
       () => client.isReady,
       () => this._client === client,
     );
-    this._client = client;
-    await client.connect();
+    try {
+      await this.timed('connect', () => client.connect(), this._connectTimeoutMs());
+    } catch (e) {
+      client.destroy();
+      throw e;
+    }
+    return client;
+  }
+
+  /**
+   * node-redis's own command timeout set to `commandTimeoutMs`: it covers only the wait before a
+   * command is written; the wait for the answer is bounded by `timed` of the base class.
+   */
+  private _commandOptions(): Pick<RedisClientOptions, 'commandOptions'> {
+    const timeout = this.commandTimeoutMs;
+    return timeout > 0 ? { commandOptions: { ...this._library.commandOptions, timeout } } : {};
+  }
+
+  /** The bound of a connect: the socket's connect timeout and one command (the handshake). */
+  private _connectTimeoutMs(): number {
+    const command = this.commandTimeoutMs;
+    if (command <= 0) {
+      return 0;
+    }
+    const socket = this._library.socket as { connectTimeout?: number } | undefined;
+    return (socket?.connectTimeout ?? CONNECT_TIMEOUT_MS) + command;
+  }
+
+  /**
+   * A command ran out of its time. node-redis waits for an answer as long as the socket lives, and
+   * a socket to a server lost without a reset lives until the system gives up (about 15 minutes),
+   * so every later command would wait for its timeout too. The client of one server (or of a
+   * proxy) is replaced: a new one is connected first, then swapped in; the old one is closed and,
+   * once the commands it still holds have run out of their time, destroyed. A cluster client is
+   * left as it is (it watches its nodes itself).
+   */
+  protected override commandTimedOut(op: string): void {
+    if (
+      op === 'connect' ||
+      op === 'probe' ||
+      op === 'close' ||
+      this._cluster !== undefined ||
+      this._isReplacing
+    ) {
+      return;
+    }
+    const old = this._client;
+    if (old === undefined) {
+      return;
+    }
+    this._isReplacing = true;
+    log.warn('a cache command ran out of its time; the connection is replaced', {
+      cache: this.name,
+      op,
+    });
+    void this._connect(this.resolved().url)
+      .then((client) => {
+        if (this._client !== old) {
+          // Closed or replaced meanwhile.
+          client.destroy();
+          return;
+        }
+        this._client = client;
+        old.close().catch(() => undefined);
+        setTimeout(() => {
+          if (old.isOpen) {
+            old.destroy();
+          }
+        }, this.commandTimeoutMs).unref();
+      })
+      .catch((e: unknown) => {
+        // The old client stays; the next timeout tries again.
+        log.warn('the cache connection could not be replaced', e instanceof Error ? e : undefined, {
+          cache: this.name,
+        });
+      })
+      .finally(() => {
+        this._isReplacing = false;
+      });
+  }
+
+  protected override isCommandTimeout(e: unknown): boolean {
+    return e instanceof TimeoutError;
   }
 
   /**
@@ -242,8 +345,8 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
     probe.on('error', () => undefined);
     let kind: RedisServerKind;
     try {
-      await probe.connect();
-      kind = await redisSingleServer.kindOf(probe);
+      await this.timed('probe', () => probe.connect(), this._connectTimeoutMs());
+      kind = await this.timed('probe', () => redisSingleServer.kindOf(probe));
     } finally {
       if (probe.isOpen) {
         probe.destroy();
@@ -274,10 +377,24 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
     this._client = undefined;
     this._cluster = undefined;
     if (client?.isOpen === true) {
-      await client.close();
+      await this._close(client);
     }
     if (cluster?.isOpen === true) {
-      await cluster.close();
+      await this._close(cluster);
+    }
+  }
+
+  /**
+   * Closes a client: node-redis waits for the answers of the commands it still holds, which a lost
+   * server never sends, so after the command timeout the client is destroyed instead.
+   */
+  private async _close(client: RedisClient | RedisClusterClient): Promise<void> {
+    try {
+      await this.timed('close', () => client.close());
+    } catch {
+      if (client.isOpen) {
+        client.destroy();
+      }
     }
   }
 
@@ -352,15 +469,26 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
         ? [this._one()]
         : await Promise.all(cluster.masters.map((m) => cluster.nodeClient(m)));
     let count = 0;
+    // A sweep takes as long as the keys need; each of its steps is bounded on its own.
+    const op = 'deleteByPrefix';
     for (const node of nodes) {
-      for await (const keys of node.scanIterator({ MATCH: pattern, COUNT: SCAN_COUNT })) {
+      const steps = node.scanIterator({ MATCH: pattern, COUNT: SCAN_COUNT });
+      for (;;) {
+        const step = await this.timed(op, () => steps.next());
+        if (step.done === true) {
+          break;
+        }
+        const keys = step.value;
         // One key at a time on a cluster: the keys of one batch may sit in different slots.
         count +=
           cluster !== undefined
-            ? (await Promise.all(keys.map((k) => node.unlink(k)))).reduce((a, n) => a + n, 0)
+            ? (await this.timed(op, () => Promise.all(keys.map((k) => node.unlink(k))))).reduce(
+                (a, n) => a + n,
+                0,
+              )
             : keys.length === 0
               ? 0
-              : await node.unlink(keys);
+              : await this.timed(op, () => node.unlink(keys));
       }
     }
     return count;
@@ -457,9 +585,9 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
     isReady: () => boolean,
     isCurrent: () => boolean,
   ): void {
-    let wasReady = false;
+    let hasBeenReady = false;
     client.on('error', (e: unknown) => {
-      if (!wasReady || isReady() || this._isLost || !isCurrent()) {
+      if (!hasBeenReady || isReady() || this._isLost || !isCurrent()) {
         return;
       }
       this._isLost = true;
@@ -468,7 +596,7 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
       });
     });
     client.on('ready', () => {
-      wasReady = true;
+      hasBeenReady = true;
       if (this._isLost) {
         this._isLost = false;
         log.info('cache connection is back', { cache: this.name });

@@ -45,11 +45,22 @@ CacheRedis.configure(CACHE_REDIS_CONFIG); // CACHE_REDIS_URL, CACHE_REDIS_PREFIX
 CacheRedis.named('sessions').configure({ url: sessionsUrl, prefix: 'auth' }); // options
 ```
 
-| Key                  | Field                                               |
-| -------------------- | --------------------------------------------------- |
-| `CACHE_REDIS_URL`    | `url`, `redis://user:password@host:6379/0` (secret) |
-| `CACHE_REDIS_PREFIX` | `prefix`; the service name when missing             |
+| Key                              | Field                                               |
+| -------------------------------- | --------------------------------------------------- |
+| `CACHE_REDIS_URL`                | `url`, `redis://user:password@host:6379/0` (secret) |
+| `CACHE_REDIS_PREFIX`             | `prefix`; the service name when missing             |
+| `CACHE_REDIS_COMMAND_TIMEOUT_MS` | `commandTimeoutMs`; 2000, `0` for no limit          |
 
+- `CACHE_REDIS_COMMAND_TIMEOUT_MS` (`commandTimeoutMs`, 2000 by default, `0` for no limit) bounds
+  every command: one without an answer by then fails with `CacheTimeoutError` (504), which leaves
+  the connection up and which cache-aside reads as a miss. node-redis's own command timeout covers
+  only the wait before a command is written, and a socket to a server lost without a reset waits
+  for its answer until the system gives up (about 15 minutes), so on a timeout the client of one
+  server (or of a proxy) is replaced: a new one connects first, then the old one is closed. A
+  cluster client is left to watch its nodes itself. A connect and the probe of the server are
+  bounded by the socket's `connectTimeout` (5000 ms of node-redis) plus the command timeout, and a
+  close by the command timeout (then the client is destroyed); `deleteByPrefix` bounds each of its
+  steps. TCP keepalive stays on, as node-redis sets it (`keepAlive`, first probe after 30 s).
 - The URL is a secret (it may hold a password), so it has no alias; node-redis reads no variable of
   its own. A connection named `sessions` reads `CACHE_REDIS_SESSIONS_*`.
 - `.native(...)` takes the options of node-redis's `createClient`; the URL of the options wins and
@@ -98,10 +109,11 @@ not span the shards of a Redis Cluster, and a proxy does not pass them.
 
 ## Environment variables
 
-| Key                  | Type              | Default    | Secret | Aliases |
-| -------------------- | ----------------- | ---------- | ------ | ------- |
-| `CACHE_REDIS_URL`    | text              | (required) | secret |         |
-| `CACHE_REDIS_PREFIX` | text \| undefined | (optional) |        |         |
+| Key                              | Type              | Default    | Secret | Aliases |
+| -------------------------------- | ----------------- | ---------- | ------ | ------- |
+| `CACHE_REDIS_URL`                | text              | (required) | secret |         |
+| `CACHE_REDIS_PREFIX`             | text \| undefined | (optional) |        |         |
+| `CACHE_REDIS_COMMAND_TIMEOUT_MS` | integer           | `2000`     |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

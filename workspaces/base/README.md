@@ -90,8 +90,8 @@ CacheRedis.configure(CACHE_REDIS_CONFIG).optional();
 When it cannot open, it is logged once as down (`connections` of `@leyyo/core`) and tried again
 in the background (it is back once it answers a `ping`); its operations fail at once with
 `CacheUnavailableError` (`op` is the method, e.g. `get`) until it is back, logged once too. An
-operation that fails with `CacheUnavailableError` (a lost connection, a timeout) marks it down the
-same way. Its health check shows `required: false`, and `usedBy` lists the classes that use it
+operation that fails with `CacheUnavailableError` (a lost connection) marks it down the same way;
+a command that runs out of its time fails with `CacheTimeoutError` (504) and leaves it up. Its health check shows `required: false`, and `usedBy` lists the classes that use it
 (the repositories of `@leyyo/entity` tell it).
 
 ## Health and metrics
@@ -159,9 +159,10 @@ None: the package reads no environment variable.
 
 The error classes the package defines.
 
-| Error                   | Extends                   | Message                                 |
-| ----------------------- | ------------------------- | --------------------------------------- |
-| `CacheUnavailableError` | `ServiceUnavailableError` | Cache {{cache}} is unavailable ({{op}}) |
+| Error                   | Extends                   | Message                                                     |
+| ----------------------- | ------------------------- | ----------------------------------------------------------- |
+| `CacheUnavailableError` | `ServiceUnavailableError` | Cache {{cache}} is unavailable ({{op}})                     |
+| `CacheTimeoutError`     | `GatewayTimeoutError`     | Cache {{cache}} did not answer in {{timeoutMs}} ms ({{op}}) |
 
 ## Developer error codes
 

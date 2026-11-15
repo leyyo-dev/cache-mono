@@ -1,0 +1,102 @@
+import { createServer, type Server, type Socket } from 'node:net';
+import { afterEach, describe, expect, it } from 'vitest';
+import { testTool } from '@leyyo/core/testing';
+import { config, ServiceUnavailableError } from '@leyyo/core';
+import { cache, CacheTimeoutError } from '@leyyo/cache';
+import { CacheMemcached, CacheMemcachedConfig } from '@leyyo/cache-memcached';
+
+/**
+ * A Memcached server on 127.0.0.1 that answers `version` and every `get` as a miss until
+ * `lose()`: the sockets open by then get no answer any more (a server lost without a reset).
+ */
+class LostMemcached {
+  private readonly _lost = new Set<Socket>();
+  private readonly _sockets = new Set<Socket>();
+  readonly server: Server = createServer((socket) => {
+    this._sockets.add(socket);
+    socket.on('error', () => undefined);
+    socket.on('data', (data) => {
+      if (this._lost.has(socket)) {
+        return;
+      }
+      for (const line of data.toString('latin1').split('\r\n')) {
+        if (line.startsWith('version')) {
+          socket.write('VERSION 1.6.0\r\n');
+        } else if (line.startsWith('get') || line.startsWith('gets')) {
+          socket.write('END\r\n');
+        }
+      }
+    });
+  });
+
+  get address(): string {
+    const address = this.server.address();
+    return `127.0.0.1:${String(typeof address === 'object' && address !== null ? address.port : 0)}`;
+  }
+
+  lose(): void {
+    for (const socket of this._sockets) {
+      this._lost.add(socket);
+    }
+  }
+
+  async stop(): Promise<void> {
+    const closed = new Promise<void>((resolve) =>
+      this.server.close(() => {
+        resolve();
+      }),
+    );
+    for (const socket of this._sockets) {
+      socket.destroy();
+    }
+    await closed;
+  }
+}
+
+const servers: LostMemcached[] = [];
+
+async function serverOf(): Promise<LostMemcached> {
+  const fake = new LostMemcached();
+  await new Promise<void>((resolve) => fake.server.listen(0, '127.0.0.1', resolve));
+  servers.push(fake);
+  return fake;
+}
+
+afterEach(async () => {
+  await Promise.all(cache.list().map((c) => c.close().catch(() => undefined)));
+  await Promise.all(servers.splice(0).map((s) => s.stop()));
+  cache.$testReset();
+  config.$testReset();
+});
+
+describe('[5.1] command timeout', () => {
+  it('[5.1.1] CACHE_MEMCACHED_COMMAND_TIMEOUT_MS is 2000 by default and read from the config', () => {
+    config.load({ sources: [testTool.source({ CACHE_MEMCACHED_SERVER: '127.0.0.1:1' })] });
+    expect(config.get(CacheMemcachedConfig).commandTimeoutMs).toBe(2000);
+    config.$testReset();
+    config.load({
+      sources: [
+        testTool.source({
+          CACHE_MEMCACHED_SERVER: '127.0.0.1:1',
+          CACHE_MEMCACHED_COMMAND_TIMEOUT_MS: '150',
+        }),
+      ],
+    });
+    expect(config.get(CacheMemcachedConfig).commandTimeoutMs).toBe(150);
+  });
+
+  it('[5.1.2] a command on a lost server fails in time with CacheTimeoutError, not unavailable', async () => {
+    const server = await serverOf();
+    const memcached = CacheMemcached.create('lost')
+      .configure({ server: server.address, prefix: 't', commandTimeoutMs: 200 })
+      .attach();
+    await memcached.connect();
+    expect(await memcached.get('a')).toBeUndefined();
+    server.lose();
+    const startedAt = Date.now();
+    const error = await testTool.rejectionOf(() => memcached.get('a'));
+    expect(error).toBeInstanceOf(CacheTimeoutError);
+    expect(error).not.toBeInstanceOf(ServiceUnavailableError);
+    expect(Date.now() - startedAt).toBeLessThan(1500);
+  });
+});

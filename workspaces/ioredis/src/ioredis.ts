@@ -41,6 +41,9 @@ const CLUSTER_OWNED: readonly string[] = [
 
 const log = logger.named('leyyo.cache.ioredis');
 
+/** ioredis's own limit for opening a socket when `.native(...)` sets none (its default). */
+const CONNECT_TIMEOUT_MS = 10000;
+
 /**
  * A cache connection to Redis through ioredis:
  * `CacheIoredis.create().configure(CACHE_IOREDIS_CONFIG).attach()` reads `CACHE_IOREDIS_*`,
@@ -109,10 +112,12 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
     const { url } = this.resolved();
     // ioredis types `replyMapping` without `undefined`, so it is passed only when given.
     const { replyMapping, ...options } = this._library;
-    this.warnOwned(options, OWNED);
+    const timeouts = this._timeouts();
+    this.warnOwned(options, [...OWNED, ...Object.keys(timeouts)]);
     const own = {
       ...options,
       ...(replyMapping === undefined ? {} : { replyMapping }),
+      ...timeouts,
       lazyConnect: true,
       enableOfflineQueue: false,
       keyPrefix: '',
@@ -126,11 +131,11 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
     }
     const client: Redis | Cluster =
       this.topology === 'cluster' ? this._cluster(url, own) : new Redis(url, own);
-    let wasReady = false;
+    let hasBeenReady = false;
     // Every failed try of the reconnect is an `error` event; only the loss and the return are
     // told. A first connect that fails throws to the caller instead.
     client.on('error', (e: unknown) => {
-      if (wasReady && client.status !== 'ready' && !this._isLost && this._client === client) {
+      if (hasBeenReady && client.status !== 'ready' && !this._isLost && this._client === client) {
         this._isLost = true;
         log.warn('cache connection lost, reconnecting', e instanceof Error ? e : undefined, {
           cache: this.name,
@@ -138,7 +143,7 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
       }
     });
     client.on('ready', () => {
-      wasReady = true;
+      hasBeenReady = true;
       if (this._isLost) {
         this._isLost = false;
         log.info('cache connection is back', { cache: this.name });
@@ -146,12 +151,34 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
     });
     this._client = client;
     try {
-      await client.connect();
+      await this.timed('connect', () => client.connect(), this._connectTimeoutMs());
     } catch (e) {
       this._client = undefined;
       client.disconnect();
       throw e;
     }
+  }
+
+  /**
+   * The command timeout of ioredis (`commandTimeout`, from when a command is sent) and its socket
+   * timeout (`socketTimeout`: a socket that holds commands and gets no data for that long is
+   * destroyed and ioredis connects again), both `commandTimeoutMs`; none when it is `0`. A server
+   * lost without a reset would otherwise hold every command until the system gives up on the
+   * socket (about 15 minutes).
+   */
+  private _timeouts(): Pick<RedisOptions, 'commandTimeout' | 'socketTimeout'> {
+    const timeout = this.commandTimeoutMs;
+    return timeout > 0 ? { commandTimeout: timeout, socketTimeout: timeout } : {};
+  }
+
+  /** The bound of a connect: ioredis's connect timeout and the ready check (one command). */
+  private _connectTimeoutMs(): number {
+    const command = this.commandTimeoutMs;
+    return command <= 0 ? 0 : (this._library.connectTimeout ?? CONNECT_TIMEOUT_MS) + command;
+  }
+
+  protected override isCommandTimeout(e: unknown): boolean {
+    return e instanceof Error && e.message === 'Command timed out';
   }
 
   /**
@@ -181,10 +208,10 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
     probe.on('error', () => undefined);
     let kind: 'single' | 'cluster' | 'proxy';
     try {
-      await probe.connect();
-      await probe.ping();
+      await this.timed('probe', () => probe.connect(), this._connectTimeoutMs());
+      await this.timed('probe', () => probe.ping());
       try {
-        const info = await probe.info('cluster');
+        const info = await this.timed('probe', () => probe.info('cluster'));
         kind = /^cluster_enabled:1\s*$/m.test(info) ? 'cluster' : 'single';
       } catch (e) {
         const name = e instanceof Error ? e.name : '';
