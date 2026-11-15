@@ -190,26 +190,7 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
     const { url } = this.resolved();
     this.warnOwned(this._library, ['url']);
     if (this.topology === 'cluster') {
-      // The URL of the options is the first node; every node takes the rest.
-      const defaults: RedisClientOptions = { ...this._library };
-      delete defaults.url;
-      const cluster = createCluster({
-        rootNodes: [{ url }],
-        defaults: { ...defaults, ...this._commandOptions(), disableOfflineQueue: true },
-      }) as unknown as RedisClusterClient;
-      this._watch(
-        cluster,
-        () => cluster.isReady,
-        () => this._cluster === cluster,
-      );
-      this._cluster = cluster;
-      try {
-        await this.timed('connect', () => cluster.connect(), this._connectTimeoutMs());
-      } catch (e) {
-        this._cluster = undefined;
-        cluster.destroy();
-        throw e;
-      }
+      this._cluster = await this._connectCluster(url);
       return;
     }
     if (this.topology === 'standalone') {
@@ -248,6 +229,31 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
   }
 
   /**
+   * Creates and connects a cluster client within the connect timeout; one that does not get ready
+   * by then is destroyed. The URL of the options is the first node; every node takes the rest.
+   */
+  private async _connectCluster(url: string): Promise<RedisClusterClient> {
+    const defaults: RedisClientOptions = { ...this._library };
+    delete defaults.url;
+    const cluster = createCluster({
+      rootNodes: [{ url }],
+      defaults: { ...defaults, ...this._commandOptions(), disableOfflineQueue: true },
+    }) as unknown as RedisClusterClient;
+    this._watch(
+      cluster,
+      () => cluster.isReady,
+      () => this._cluster === cluster,
+    );
+    try {
+      await this.timed('connect', () => cluster.connect(), this._connectTimeoutMs());
+    } catch (e) {
+      cluster.destroy();
+      throw e;
+    }
+    return cluster;
+  }
+
+  /**
    * node-redis's own command timeout set to `commandTimeoutMs`: it covers only the wait before a
    * command is written; the wait for the answer is bounded by `timed` of the base class.
    */
@@ -270,21 +276,16 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
    * A command ran out of its time. node-redis waits for an answer as long as the socket lives, and
    * a socket to a server lost without a reset lives until the system gives up (about 15 minutes),
    * so every later command would wait for its timeout too. The client of one server (or of a
-   * proxy) is replaced: a new one is connected first, then swapped in; the old one is closed and,
-   * once the commands it still holds have run out of their time, destroyed. A cluster client is
-   * left as it is (it watches its nodes itself).
+   * proxy, or the cluster client, whose node sockets wait the same way) is replaced: a new one is
+   * connected first, then swapped in; the old one is closed and, once the commands it still holds
+   * have run out of their time, destroyed.
    */
   protected override commandTimedOut(op: string): void {
-    if (
-      op === 'connect' ||
-      op === 'probe' ||
-      op === 'close' ||
-      this._cluster !== undefined ||
-      this._isReplacing
-    ) {
+    if (op === 'connect' || op === 'probe' || op === 'close' || this._isReplacing) {
       return;
     }
-    const old = this._client;
+    const isCluster = this._cluster !== undefined;
+    const old = this._cluster ?? this._client;
     if (old === undefined) {
       return;
     }
@@ -293,14 +294,22 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
       cache: this.name,
       op,
     });
-    void this._connect(this.resolved().url)
+    const { url } = this.resolved();
+    const fresh: Promise<RedisClient | RedisClusterClient> = isCluster
+      ? this._connectCluster(url)
+      : this._connect(url);
+    void fresh
       .then((client) => {
-        if (this._client !== old) {
+        if ((this._cluster ?? this._client) !== old) {
           // Closed or replaced meanwhile.
           client.destroy();
           return;
         }
-        this._client = client;
+        if (isCluster) {
+          this._cluster = client as RedisClusterClient;
+        } else {
+          this._client = client as RedisClient;
+        }
         old.close().catch(() => undefined);
         setTimeout(() => {
           if (old.isOpen) {
