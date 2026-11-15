@@ -1,6 +1,7 @@
 import {
   connections,
   Injectable,
+  logger,
   type Connection,
   OnBootstrap,
   OnShutdown,
@@ -12,6 +13,7 @@ import { healthChecks, cache, type CachePoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const cachePool = cache as CachePoolImpl;
+const log = logger.named('leyyo.cache');
 
 /**
  * Puts the cache connections into the lifecycle: they open at bootstrap and close at shutdown.
@@ -47,11 +49,20 @@ export class CacheHost {
     await this._attachInfra();
   }
 
-  /** Closes every connection; one that fails to close does not keep the others open. */
+  /**
+   * Closes every connection; one that fails to close does not keep the others open, and its error
+   * is logged as a warning with the connection's name.
+   */
   @OnShutdown()
   async close(): Promise<void> {
     connections.stop('cache');
-    await Promise.allSettled(cachePool.list().map((c) => c.close()));
+    const list = cachePool.list();
+    const results = await Promise.allSettled(list.map((c) => c.close()));
+    results.forEach((r, index) => {
+      if (r.status === 'rejected') {
+        log.warn('a cache connection failed to close', r.reason, { cache: list[index]?.name });
+      }
+    });
   }
 
   /**

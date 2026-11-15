@@ -138,6 +138,8 @@ export abstract class CacheBase<
   private _prefix: string | undefined;
   private _leyyo: CacheBaseLeyyo<O> | undefined;
   private _openedAt: number | undefined;
+  /** The open in flight, so a second `connect` shares it and `close` waits for it. */
+  private _connecting: Promise<void> | undefined;
   private _ownHooks: HookSet<CacheHook> | undefined;
 
   /**
@@ -262,11 +264,27 @@ export abstract class CacheBase<
    * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Once it
    * is open, the hooks are told (`opened`), without waiting for them: the connection's own
    * (`.hook(...)` of its setup) when it has any, else those of `cache.hook(...)` and of every data
-   * source.
+   * source. A second call while one is in flight shares it.
    * @throws {ConfigLoadError} when the config of the connection is missing or wrong, and what the
    * driver's library throws.
    */
   async connect(): Promise<void> {
+    if (this._connecting !== undefined) {
+      return this._connecting;
+    }
+    const connecting = this._open();
+    this._connecting = connecting;
+    try {
+      await connecting;
+    } finally {
+      if (this._connecting === connecting) {
+        this._connecting = undefined;
+      }
+    }
+  }
+
+  /** Opens the library's connection, then tells the hooks once; `connect` keeps it in flight. */
+  private async _open(): Promise<void> {
     await this.open();
     if (this._openedAt !== undefined) {
       return;
@@ -285,10 +303,15 @@ export abstract class CacheBase<
   }
 
   /**
-   * Closes the connection; the lifecycle calls it at shutdown. The hooks of `cache.hook(...)` are
+   * Closes the connection; the lifecycle calls it at shutdown. An open still in flight is waited
+   * for first and its connection closed, so none is left behind. The hooks of `cache.hook(...)` are
    * told (`closed`), without waiting for them.
    */
   async close(): Promise<void> {
+    if (this._connecting !== undefined) {
+      // Its failure belongs to the caller of `connect`; the driver's shut then finds nothing open.
+      await this._connecting.catch(() => undefined);
+    }
     try {
       await this.shut();
     } finally {

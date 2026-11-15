@@ -102,6 +102,11 @@ answers with an error (`CacheQuotaError`, `CacheConflictError`, `CacheServerErro
 too. Its health check shows `required: false`, and `usedBy` lists the classes that use it
 (the repositories of `@leyyo/entity` tell it).
 
+A `connect()` while another is in flight (a probe that runs while the start still opens it)
+shares that open; `close()` waits for it and closes what it opened, so a shutdown during a probe
+leaves no client behind. A connection that fails to close at shutdown is logged as a warning
+with its name; the others still close.
+
 ## Health and metrics
 
 When the application has imported `@leyyo/app-infra`, `CacheHost` gives every connection a

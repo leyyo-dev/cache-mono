@@ -1,9 +1,9 @@
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { systemInfo } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
-import { cache } from '@leyyo/cache';
-import { CacheMemory } from '@leyyo/cache/testing';
+import { logger, systemInfo } from '@leyyo/core';
+import { testMatch, testTool } from '@leyyo/core/testing';
+import { cache, CacheHost, CacheSetup } from '@leyyo/cache';
+import { CacheMemory, type CacheMemoryOptions } from '@leyyo/cache/testing';
 
 afterEach(() => {
   cache.$testReset();
@@ -46,5 +46,68 @@ describe('[3.4] configure', () => {
       testTool.codeOf(() => CacheMemory.create('b').configure('some.Config').attach()),
       'leyyo.cache.no-config',
     );
+  });
+});
+
+/** A memory cache whose open waits for `openGate` and counts the opens, and whose close may fail. */
+class GatedMemory extends CacheMemory {
+  openGate: Promise<void> | undefined;
+  opens = 0;
+  failClose: Error | undefined;
+
+  static gated(name?: string): CacheSetup<GatedMemory, CacheMemoryOptions> {
+    return new CacheSetup<GatedMemory, CacheMemoryOptions>(
+      name,
+      (settings, n) => new GatedMemory(n, settings),
+      undefined,
+    );
+  }
+
+  protected override async open(): Promise<void> {
+    this.opens += 1;
+    await this.openGate;
+    await super.open();
+  }
+
+  protected override shut(): Promise<void> {
+    return this.failClose === undefined ? super.shut() : Promise.reject(this.failClose);
+  }
+}
+
+describe('[3.5] connect and close', () => {
+  test('[3.5.1] a second connect shares the open in flight; close waits for it and closes it', async () => {
+    const memory = GatedMemory.gated('slow').configure({}).attach();
+    let release: () => void = () => undefined;
+    memory.openGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const connecting = memory.connect();
+    const second = memory.connect();
+    const closing = memory.close();
+    release();
+    await Promise.all([connecting, second, closing]);
+    assert.equal(memory.opens, 1);
+    assert.equal(memory.isConnected, false);
+  });
+
+  test('[3.5.2] a connection that fails to close is logged as a warning with its name', async () => {
+    const broken = GatedMemory.gated('broken').configure({}).attach();
+    const other = GatedMemory.gated('other').configure({}).attach();
+    await broken.connect();
+    await other.connect();
+    broken.failClose = new RangeError('disk full');
+    const lines = logger.$testCapture();
+    try {
+      await new CacheHost().close();
+    } finally {
+      logger.$testReset();
+    }
+    assert.equal(other.isConnected, false);
+    const warned = lines.filter((l) => l.level === 'warn');
+    assert.equal(warned.length, 1);
+    testMatch.like(warned[0], {
+      message: 'a cache connection failed to close',
+      fields: { cache: 'broken' },
+    });
   });
 });
