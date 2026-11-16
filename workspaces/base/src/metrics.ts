@@ -1,28 +1,4 @@
-import { testResets } from '@leyyo/core';
-
-/** A counter of `@leyyo/app-infra`, as far as the cache uses it. */
-interface MetricCounter {
-  inc(labels: Readonly<Record<string, string>>, value?: number): void;
-}
-
-/** A histogram of `@leyyo/app-infra`, as far as the cache uses it. */
-interface MetricHistogram {
-  observe(labels: Readonly<Record<string, string>>, value: number): void;
-}
-
-/** The part of `metrics` of `@leyyo/app-infra` the cache needs. */
-export interface MetricFactory {
-  createCounter(config: {
-    name: string;
-    help: string;
-    labelNames: readonly string[];
-  }): MetricCounter;
-  createHistogram(config: {
-    name: string;
-    help: string;
-    labelNames: readonly string[];
-  }): MetricHistogram;
-}
+import { metricFactory, testResets, type MetricCounter, type MetricHistogram } from '@leyyo/core';
 
 /**
  * The operation of a request, as measured: `get` (`get`, `members`), `get-many` (`getMany`),
@@ -34,12 +10,11 @@ export type CacheOp = 'get' | 'get-many' | 'set' | 'delete';
 export type CacheResult = 'hit' | 'miss' | 'ok' | 'error';
 
 /**
- * The Prometheus metrics of the cache connections. Nothing is measured until the host attaches
- * them, which it does only when the application has imported `@leyyo/app-infra`.
+ * The Prometheus metrics of the cache connections, created through `metricFactory` of
+ * `@leyyo/core` at their first use. Nothing is measured until the application plugs a metrics
+ * package into the core.
  */
 export interface CacheMetrics {
-  /** Creates the metrics once; later calls do nothing. */
-  attach(factory: MetricFactory): void;
   /**
    * Counts a request by its results and observes how long it took. `results` holds how many to
    * count of each; `get-many` counts its keys as `hit` and `miss`, every other request one.
@@ -50,7 +25,7 @@ export interface CacheMetrics {
     results: Readonly<Partial<Record<CacheResult, number>>>,
     seconds: number,
   ): void;
-  /** Only for tests: forgets the metrics, so another factory can be attached. */
+  /** Only for tests: forgets the metrics, so they are created again at their next use. */
   $testReset(): void;
 }
 
@@ -58,16 +33,17 @@ class CacheMetricsImpl implements CacheMetrics {
   private _requests: MetricCounter | undefined;
   private _duration: MetricHistogram | undefined;
 
-  attach(factory: MetricFactory): void {
+  /** Creates the metrics through `metricFactory` of `@leyyo/core` at their first use. */
+  private _create(): void {
     if (this._requests !== undefined) {
       return;
     }
-    this._requests = factory.createCounter({
+    this._requests = metricFactory.createCounter({
       name: 'cache_requests_total',
       help: 'Requests to a cache connection, by operation and result',
       labelNames: ['connection', 'op', 'result'],
     });
-    this._duration = factory.createHistogram({
+    this._duration = metricFactory.createHistogram({
       name: 'cache_operation_duration_seconds',
       help: 'How long a request to a cache connection took',
       labelNames: ['connection', 'op'],
@@ -80,6 +56,7 @@ class CacheMetricsImpl implements CacheMetrics {
     results: Readonly<Partial<Record<CacheResult, number>>>,
     seconds: number,
   ): void {
+    this._create();
     for (const [result, count] of Object.entries(results)) {
       if (count > 0) {
         this._requests?.inc({ connection, op, result }, count);

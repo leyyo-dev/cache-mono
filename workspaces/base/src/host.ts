@@ -3,13 +3,12 @@ import {
   Injectable,
   logger,
   type Connection,
+  healthChecks,
   OnBootstrap,
   OnShutdown,
-  packageGuard,
 } from '@leyyo/core';
 import { CacheUnavailableError } from './errors/cache-unavailable.error.ts';
-import { cacheMetrics } from './metrics.ts';
-import { healthChecks, cache, type CachePoolImpl } from './pool.ts';
+import { cache, type CachePoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const cachePool = cache as CachePoolImpl;
@@ -17,9 +16,10 @@ const log = logger.named('leyyo.cache');
 
 /**
  * Puts the cache connections into the lifecycle: they open at bootstrap and close at shutdown.
- * When the application has imported `@leyyo/app-infra`, every connection gets a non-critical
- * health check, `cache-<name>`, and `cacheMetrics` measures the requests. Joins the application when the package is imported; never
- * call it yourself.
+ * Every connection gets a non-critical health check, `cache-<name>`, in `healthChecks` of
+ * `@leyyo/core`, and `cacheMetrics` measures the requests; they run once the application has
+ * plugged a health and metrics package into the core. Joins the application when the package is
+ * imported; never call it yourself.
  */
 @Injectable()
 export class CacheHost {
@@ -46,7 +46,7 @@ export class CacheHost {
         }),
       ),
     );
-    await this._attachInfra();
+    this._registerChecks();
   }
 
   /**
@@ -65,26 +65,17 @@ export class CacheHost {
     });
   }
 
-  /**
-   * A check per connection and the metrics of `cacheMetrics`, when the application has imported
-   * `@leyyo/app-infra`; it is never loaded from here, so an application without it gets no infra endpoints.
-   */
-  private async _attachInfra(): Promise<void> {
-    if (!packageGuard.has('@leyyo/app-infra')) {
-      return;
-    }
-    const infra = await import('@leyyo/app-infra');
-    cacheMetrics.attach(infra.metrics);
+  /** A non-critical check per connection, registered once per process. */
+  private _registerChecks(): void {
     for (const connection of cachePool.list()) {
       const name = `cache-${connection.name}`;
       if (!healthChecks.has(name)) {
-        infra.health.register({
+        healthChecks.register({
           name,
           critical: false,
           ...this._connectionOf(connection.name),
           check: () => connection.ping(),
         });
-        healthChecks.add(name);
       }
     }
   }

@@ -1,6 +1,4 @@
 import { connections } from '@leyyo/core';
-import '@leyyo/app-infra';
-import { health, metrics, MetricsService } from '@leyyo/app-infra';
 import { CacheHost, CacheUnavailableError, cache, cacheMetrics } from '@leyyo/cache';
 import { dataSourceContractSuite } from '@leyyo/test/vitest';
 import { FlakyMemory } from './flaky.ts';
@@ -19,19 +17,10 @@ dataSourceContractSuite(11, {
   failOpen: (connection, isFailing) => {
     (connection as FlakyMemory).failOpen = isFailing;
   },
-  health,
-  metrics: {
-    service: () => new MetricsService(),
-    attach: (service) => {
-      cacheMetrics.attach(service);
-    },
-    render: (service) => service.render(),
-  },
+  infra: true,
   reset: () => {
     connections.$testReset();
-    health.$testReset();
-    // The host attaches the metrics to the service of the process; forget them on both sides.
-    metrics.registry.clear();
+    // Forgets the metrics; they are created again at their first use.
     cacheMetrics.$testReset();
   },
 });

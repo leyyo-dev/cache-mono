@@ -1,23 +1,32 @@
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
-import { MetricsService } from '@leyyo/app-infra';
-import { CacheUnavailableError, cache, cacheMetrics } from '@leyyo/cache';
+import { config, testResets } from '@leyyo/core';
+import { testTool, type RecordingInfra } from '@leyyo/core/testing';
+import { CacheUnavailableError, cache } from '@leyyo/cache';
 import { CacheMemory } from '@leyyo/cache/testing';
 
-afterEach(() => {
-  cacheMetrics.$testReset();
+afterEach(async () => {
   cache.$testReset();
   config.$testReset();
+  await testResets.$testRun();
 });
+
+/** The sum of the values of the measurements of `metric` with these labels. */
+function sumOf(
+  infra: RecordingInfra,
+  metric: string,
+  labels: Readonly<Record<string, string>>,
+): number {
+  const calls = infra.metrics.get(metric)?.calls ?? [];
+  return calls
+    .filter((c) => Object.entries(labels).every(([k, v]) => c.labels[k] === v))
+    .reduce((sum, c) => sum + (c.op === 'observe' ? 1 : c.value), 0);
+}
 
 describe('[7.1] metrics', () => {
   test('[7.1.1] requests are counted by operation and result, and timed', async () => {
     config.load({ sources: [testTool.source()] });
-    const service = new MetricsService();
-    cacheMetrics.attach(service);
-    cacheMetrics.attach(service);
+    const infra = testTool.infra();
     const main = CacheMemory.create('main').configure({ prefix: 'test' }).attach();
     await main.connect();
     await main.set('a', '1', 60);
@@ -27,20 +36,18 @@ describe('[7.1] metrics', () => {
     await main.delete(['a']);
     await main.close();
     await assert.rejects(main.get('a'), CacheUnavailableError);
-    const text = await service.render();
-    assert.ok(text.includes('cache_requests_total{connection="main",op="set",result="ok"} 1'));
-    assert.ok(text.includes('cache_requests_total{connection="main",op="get",result="hit"} 1'));
-    assert.ok(text.includes('cache_requests_total{connection="main",op="get",result="miss"} 1'));
-    assert.ok(text.includes('cache_requests_total{connection="main",op="get",result="error"} 1'));
-    assert.ok(
-      text.includes('cache_requests_total{connection="main",op="get-many",result="hit"} 1'),
-    );
-    assert.ok(
-      text.includes('cache_requests_total{connection="main",op="get-many",result="miss"} 2'),
-    );
-    assert.ok(text.includes('cache_requests_total{connection="main",op="delete",result="ok"} 1'));
-    assert.ok(
-      text.includes('cache_operation_duration_seconds_count{connection="main",op="get"} 3'),
+    const requests = (op: string, result: string): number =>
+      sumOf(infra, 'cache_requests_total', { connection: 'main', op, result });
+    assert.equal(requests('set', 'ok'), 1);
+    assert.equal(requests('get', 'hit'), 1);
+    assert.equal(requests('get', 'miss'), 1);
+    assert.equal(requests('get', 'error'), 1);
+    assert.equal(requests('get-many', 'hit'), 1);
+    assert.equal(requests('get-many', 'miss'), 2);
+    assert.equal(requests('delete', 'ok'), 1);
+    assert.equal(
+      sumOf(infra, 'cache_operation_duration_seconds', { connection: 'main', op: 'get' }),
+      3,
     );
   });
 });

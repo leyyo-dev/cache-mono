@@ -109,9 +109,9 @@ with its name; the others still close.
 
 ## Health and metrics
 
-When the application has imported `@leyyo/app-infra`, `CacheHost` gives every connection a
-non-critical health check, `cache-<name>` (`ping`), and `cacheMetrics` measures the requests on
-the metrics endpoint:
+`CacheHost` gives every connection a non-critical health check, `cache-<name>` (`ping`), through
+`healthChecks` of `@leyyo/core`, and `cacheMetrics` measures the requests through `metricFactory`
+of `@leyyo/core`:
 
 | Metric                             | Labels                       |
 | ---------------------------------- | ---------------------------- |
@@ -126,8 +126,9 @@ the metrics endpoint:
 | `delete`   | `delete`, `retire`, `purge`, `deleteByPrefix`                      |
 
 `result` is `hit` or `miss` for reads, `ok` for writes and `error` for a failure; `get-many` counts
-its keys, every other request counts once. `ping` is not measured. Without `@leyyo/app-infra`
-nothing is measured.
+its keys, every other request counts once. `ping` is not measured. The checks run and the
+metrics reach the metrics endpoint once the application imports `@leyyo/app-infra`, which plugs
+into these contracts; without it nothing is checked or measured.
 
 ## Hooks
 

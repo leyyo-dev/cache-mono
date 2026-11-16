@@ -1,5 +1,6 @@
 import './guard.ts';
 import './literals.ts';
+import type { MetricBackend } from '@leyyo/core';
 
 export {
   CACHE_DEFAULT_COMMAND_TIMEOUT_MS,
@@ -20,13 +21,13 @@ export { CacheServerError } from './errors/cache-server.error.ts';
 export type { SecretDigest, SourceClosed, SourceOpened } from '@leyyo/core';
 export type { CacheHook } from './hooks.ts';
 export { CacheHost } from './host.ts';
-export {
-  cacheMetrics,
-  type CacheMetrics,
-  type CacheOp,
-  type CacheResult,
-  type MetricFactory,
-} from './metrics.ts';
+export { cacheMetrics, type CacheMetrics, type CacheOp, type CacheResult } from './metrics.ts';
+
+/**
+ * @deprecated The cache base creates its metrics through `metricFactory` of `@leyyo/core` and takes no
+ * factory any more; use `MetricBackend` of `@leyyo/core`. This alias goes away in the next release.
+ */
+export type MetricFactory = MetricBackend;
 export { cache, type CachePool } from './pool.ts';
 export {
   CacheSetup,
