@@ -141,3 +141,53 @@ describe('[8.1] command timeout', () => {
     (redis.native as Redis).disconnect();
   });
 });
+
+describe('[8.2] bounded close', () => {
+  test('[8.2.1] without a command timeout, a close on a lost server still ends: the connection is dropped', async () => {
+    const server = await serverOf();
+    const redis = CacheIoredis.create('close-off')
+      .configure({ url: server.url, prefix: 't', commandTimeoutMs: 0 })
+      .attach();
+    await redis.connect();
+    const client = redis.native as Redis;
+    server.lose();
+    const pending = redis.get('a').catch(() => 'failed');
+    const startedAt = Date.now();
+    await redis.close();
+    assert.ok(Date.now() - startedAt < 4000);
+    await vi.waitFor(() => {
+      assert.equal(client.status, 'end');
+    });
+    assert.equal(await pending, 'failed');
+  });
+
+  test('[8.2.2] a QUIT that runs out of its time never fails the close; the connection is dropped', async () => {
+    const server = await serverOf();
+    const redis = CacheIoredis.create('close-lost')
+      .configure({ url: server.url, prefix: 't', commandTimeoutMs: 200 })
+      .attach();
+    await redis.connect();
+    const client = redis.native as Redis;
+    server.lose();
+    await redis.close();
+    await vi.waitFor(() => {
+      assert.equal(client.status, 'end');
+    });
+  });
+
+  test('[8.2.3] a CACHE_IOREDIS_COMMAND_TIMEOUT_MS out of range is refused at the open', async () => {
+    config.load({
+      sources: [
+        testTool.source({
+          CACHE_IOREDIS_URL: 'redis://127.0.0.1:1',
+          CACHE_IOREDIS_COMMAND_TIMEOUT_MS: '2147483648',
+        }),
+      ],
+    });
+    const redis = CacheIoredis.create().configure(CACHE_IOREDIS_CONFIG).attach();
+    assert.equal(
+      await testTool.rejectionCodeOf(redis.connect()),
+      'leyyo.cache.invalid-command-timeout',
+    );
+  });
+});

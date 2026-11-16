@@ -54,3 +54,25 @@ describe('[9.1] command timeout', () => {
     await assert.rejects(memory.ping(), CacheTimeoutError);
   });
 });
+
+describe('[9.2] range of the command timeout', () => {
+  test('[9.2.1] a command timeout out of 0..2147483647 or not whole is refused', () => {
+    for (const commandTimeoutMs of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648]) {
+      const code = testTool.codeOf(() =>
+        CacheMemory.create('wrong').configure({ prefix: 't', commandTimeoutMs }).attach(),
+      );
+      assert.equal(code, 'leyyo.cache.invalid-command-timeout', String(commandTimeoutMs));
+      cache.$testReset();
+    }
+  });
+
+  test('[9.2.2] 0, the default and the longest timer are taken', () => {
+    for (const commandTimeoutMs of [0, 2000, 2_147_483_647]) {
+      const code = testTool.codeOf(() =>
+        CacheMemory.create('right').configure({ prefix: 't', commandTimeoutMs }).attach(),
+      );
+      assert.equal(code, undefined);
+      cache.$testReset();
+    }
+  });
+});

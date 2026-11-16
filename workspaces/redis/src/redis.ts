@@ -314,11 +314,12 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
           this._client = client as RedisClient;
         }
         old.close().catch(() => undefined);
+        // A close only drains: `isOpen` is false at once while the socket waits for answers a
+        // lost server never sends, so the old client is destroyed whatever it says (destroy is
+        // idempotent).
         setTimeout(() => {
-          if (old.isOpen) {
-            old.destroy();
-          }
-        }, this.commandTimeoutMs).unref();
+          old.destroy();
+        }, this.closeTimeoutMs).unref();
       })
       .catch((e: unknown) => {
         // The old client stays; the next timeout tries again.
@@ -411,15 +412,16 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
 
   /**
    * Closes a client: node-redis waits for the answers of the commands it still holds, which a lost
-   * server never sends, so after the command timeout the client is destroyed instead.
+   * server never sends, so after the close bound (the command timeout, or its default when that is
+   * off) the client is destroyed instead.
    */
   private async _close(client: RedisClient | RedisClusterClient): Promise<void> {
     try {
-      await this.timed('close', () => client.close());
+      await this.timed('close', () => client.close(), this.closeTimeoutMs);
     } catch {
-      if (client.isOpen) {
-        client.destroy();
-      }
+      // `close()` turned `isOpen` false at once while its socket still drains: destroy is
+      // idempotent and ends that socket and the commands it holds.
+      client.destroy();
     }
   }
 

@@ -7,7 +7,7 @@ import { FlakyMemory } from './flaky.ts';
 
 // The contract of a data source area (the leyyo `dsr` rule), through a memory cache that can fail
 // to open.
-dataSourceContractSuite(9, {
+dataSourceContractSuite(11, {
   area: 'cache',
   tech: 'memory',
   pool: cache,

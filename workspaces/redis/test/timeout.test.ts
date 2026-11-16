@@ -138,3 +138,61 @@ describe('[7.1] command timeout', () => {
     (redis.native as RedisClient).destroy();
   });
 });
+
+describe('[7.2] bounded close', () => {
+  test('[7.2.1] without a command timeout, a close on a lost server still ends: the client is destroyed', async () => {
+    const server = await serverOf();
+    const redis = CacheRedis.create('close-off')
+      .configure({ url: server.url, prefix: 't', commandTimeoutMs: 0 })
+      .attach();
+    await redis.connect();
+    const client = redis.native as RedisClient;
+    server.lose();
+    const pending = redis.get('a').catch(() => 'failed');
+    const startedAt = Date.now();
+    await redis.close();
+    assert.ok(Date.now() - startedAt < 4000);
+    assert.equal(client.isOpen, false);
+    assert.equal(await pending, 'failed');
+  });
+
+  test('[7.2.2] a CACHE_REDIS_COMMAND_TIMEOUT_MS out of range is refused at the open', async () => {
+    config.load({
+      sources: [
+        testTool.source({
+          CACHE_REDIS_URL: 'redis://127.0.0.1:1',
+          CACHE_REDIS_COMMAND_TIMEOUT_MS: '-5',
+        }),
+      ],
+    });
+    const redis = CacheRedis.create().configure(CACHE_REDIS_CONFIG).attach();
+    assert.equal(
+      await testTool.rejectionCodeOf(redis.connect()),
+      'leyyo.cache.invalid-command-timeout',
+    );
+  });
+});
+
+describe('[7.3] the replaced client', () => {
+  test('[7.3.1] the client replaced after a timeout is destroyed, never left draining on the lost socket', async () => {
+    const server = await serverOf();
+    const redis = CacheRedis.create('old-client')
+      .configure({ url: server.url, prefix: 't', commandTimeoutMs: 200 })
+      .attach();
+    await redis.connect();
+    const old = redis.native as RedisClient;
+    let isEnded = false;
+    old.on('end', () => {
+      isEnded = true;
+    });
+    server.lose();
+    await assert.rejects(redis.get('a'), CacheTimeoutError);
+    await vi.waitFor(
+      () => {
+        assert.notEqual(redis.native, old);
+        assert.equal(isEnded, true);
+      },
+      { timeout: 3000 },
+    );
+  });
+});

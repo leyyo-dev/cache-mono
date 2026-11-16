@@ -265,9 +265,16 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
       return;
     }
     // A proxy knows no QUIT: the connection is just closed there.
-    if (client.status === 'ready' && this.topology !== 'proxy') {
-      await client.quit();
-    } else {
+    if (client.status !== 'ready' || this.topology === 'proxy') {
+      client.disconnect();
+      return;
+    }
+    // QUIT waits for the answers of the commands the client still holds, which a lost server
+    // never sends: after the close bound (the command timeout, or its default when that is off)
+    // the connection is dropped instead, so a close never hangs.
+    try {
+      await this.timed('close', () => client.quit(), this.closeTimeoutMs);
+    } catch {
       client.disconnect();
     }
   }

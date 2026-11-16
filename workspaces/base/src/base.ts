@@ -37,6 +37,9 @@ export interface CacheOptions {
  */
 export const CACHE_DEFAULT_COMMAND_TIMEOUT_MS = 2000;
 
+/** The longest wait a Node.js timer takes; a longer one fires at once. */
+const MAX_TIMER_MS = 2_147_483_647;
+
 /** The TTL of a reference set written again by `removeMembers` (its own TTL is not known). */
 const REF_TTL_SECONDS = 600;
 
@@ -145,7 +148,8 @@ export abstract class CacheBase<
   /**
    * Takes the driver, the name, where the settings come from and what `.native(...)` gave. Options
    * given in code are checked here; a config when it is read.
-   * @throws {DeveloperError} `leyyo.cache.invalid-name`, `leyyo.cache.invalid-prefix`.
+   * @throws {DeveloperError} `leyyo.cache.invalid-name`, `leyyo.cache.invalid-prefix`,
+   * `leyyo.cache.invalid-command-timeout`.
    */
   protected constructor(
     tech: string,
@@ -173,6 +177,7 @@ export abstract class CacheBase<
     this._libraryGiven = library;
     if ('options' in settings) {
       this._prefix = this._prefixOf(settings.options);
+      this._checkCommandTimeout(settings.options);
     }
   }
 
@@ -204,13 +209,15 @@ export abstract class CacheBase<
    * The options, resolved once: those given in code, or the values of the config, read after the
    * config is loaded. Drivers read them when they connect.
    * @throws {ConfigLoadError}, {DeveloperError} `leyyo.cache.wrong-config`,
-   * `leyyo.cache.invalid-prefix`.
+   * `leyyo.cache.invalid-prefix`, `leyyo.cache.invalid-command-timeout`.
    */
   protected resolved(): O {
     if (this._resolved === undefined) {
       const read = sourceSettings.read(this._settings, { area: 'cache', name: this.name });
-      this._resolved = 'options' in read ? read.options : this.toOptions(read.config);
-      this._prefix ??= this._prefixOf(this._resolved);
+      const resolved = 'options' in read ? read.options : this.toOptions(read.config);
+      this._checkCommandTimeout(resolved);
+      this._resolved = resolved;
+      this._prefix ??= this._prefixOf(resolved);
     }
     return this._resolved;
   }
@@ -233,6 +240,32 @@ export abstract class CacheBase<
     if (ignored.length > 0) {
       log.warn('options of .native(...) owned by leyyo are ignored', { cache: this.name, ignored });
     }
+  }
+
+  /**
+   * `commandTimeoutMs` is a whole number from 0 to the longest timer: a negative one would turn
+   * the limit off unseen, and one above 2^31-1 ms (or a fraction, `NaN`, `Infinity`) would make
+   * Node.js fire the timer at once, failing every command.
+   * @throws {DeveloperError} `leyyo.cache.invalid-command-timeout`.
+   */
+  private _checkCommandTimeout(options: O): void {
+    const given = options.commandTimeoutMs;
+    if (
+      given === undefined ||
+      (Number.isSafeInteger(given) && given >= 0 && given <= MAX_TIMER_MS)
+    ) {
+      return;
+    }
+    throw new DeveloperError(
+      'leyyo.cache.invalid-command-timeout',
+      'A cache command timeout is a whole number of milliseconds from 0 to 2147483647',
+      {
+        cache: this.name,
+        commandTimeoutMs: given,
+        hint: 'A negative value would turn the limit off unseen, and a value above 2147483647 ms (or a fraction, NaN, Infinity) makes Node.js fire the timer at once, so every command would fail.',
+        fix: `Give commandTimeoutMs in whole milliseconds, e.g. 2000, or 0 for no limit: .configure({ ..., commandTimeoutMs: 2000 }), or the config key CACHE_${this.tech.toUpperCase()}_COMMAND_TIMEOUT_MS.`,
+      },
+    );
   }
 
   private _prefixOf(options: O): string {
@@ -858,6 +891,16 @@ export abstract class CacheBase<
    */
   protected get commandTimeoutMs(): number {
     return this.resolved().commandTimeoutMs ?? CACHE_DEFAULT_COMMAND_TIMEOUT_MS;
+  }
+
+  /**
+   * The longest wait of a close for the answers its client still waits for: the command timeout,
+   * or `CACHE_DEFAULT_COMMAND_TIMEOUT_MS` when it is off (`0`), so a close never hangs on a lost
+   * server; the driver drops the connection after it.
+   */
+  protected get closeTimeoutMs(): number {
+    const command = this.commandTimeoutMs;
+    return command > 0 ? command : CACHE_DEFAULT_COMMAND_TIMEOUT_MS;
   }
 
   /**
