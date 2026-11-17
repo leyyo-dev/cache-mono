@@ -4,3 +4,9 @@
 - [3][nth] Take **cache-aside revisions from Redis** instead of the pods' clocks, so clock skew
   between pods can't keep an old value: a counter per key bumped inside the compare-and-set
   script, the source record's own version, or at least Redis `TIME` inside the script.
+
+## From the notes (user, 2026-11-17)
+
+- [4][mid] Cache **"not found" in `readBy`** of `@leyyo/cache-aside` (`aside/src/cache-aside.ts`,
+  near line 298): a missing link key reaches the loader on every read today (g:cas.1.1, the
+  negative cache of 5 minutes, cleared by an insert).
