@@ -10,3 +10,9 @@
 - [4][mid] Cache **"not found" in `readBy`** of `@leyyo/cache-aside` (`aside/src/cache-aside.ts`,
   near line 298): a missing link key reaches the loader on every read today (g:cas.1.1, the
   negative cache of 5 minutes, cleared by an insert).
+
+## Docs out of date (user, 2026-11-17)
+
+Found while writing `docs/use-cases.md`; the code is right, the docs follow it.
+
+- [5][mid] The README leaves out the `aside` workspace (`@leyyo/cache-aside`).

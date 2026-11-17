@@ -1,0 +1,186 @@
+# Use cases
+
+The reasons behind the features of leyyo/cache-mono, written down so the examples, the tutorials
+and the getting-started guide (Phase 6 of `todo.md` in leyyo/common-mono) can tell the story behind
+each API. One section per feature: the situation a team meets, what a NestJS team does about it
+today, what Leyyo offers, and what it brings. The rules behind them are the leyyo `cas` rule
+(cache-aside with negative caching) and `dsr` (data sources).
+
+## Every write has a TTL, every key the service's prefix
+
+**Situation.** A value written with `SET` and given its TTL by a second call lives forever when the
+process dies in between. Two services writing `user:42` into the same Redis overwrite each other.
+
+**In NestJS.** `@nestjs/cache-manager` (cache-manager on Keyv) sets a TTL per call or a default,
+and Keyv has a namespace option. It is a good fit for simple caching; the prefix convention and
+the checks are the team's.
+
+**What Leyyo offers.** `set` and `setMany` take the TTL in seconds and write it in the same
+command; every key is `<prefix>:<key>`, the prefix being the service name unless set; a TTL that
+is not a positive integer is a developer error.
+
+```ts
+CacheRedis.configure(CACHE_REDIS_CONFIG); // `main`, reads CACHE_REDIS_* at bootstrap
+
+await cache.get('main').set('order:1', json, 600);
+```
+
+**What it brings.**
+
+- No key without a TTL, and no service reading another's keys by accident.
+- The same API on Redis (node-redis or ioredis) and Memcached.
+
+## Writes guarded by a revision (2026-11-01)
+
+**Situation.** A read loads a record from the database, a write changes it and clears the cache,
+then the slow read puts the old record back. The cache now serves stale data until its TTL ends.
+
+**In NestJS.** cache-manager has no conditional write; the race is usually accepted or solved with
+locks by hand.
+
+**What Leyyo offers.** `setIfNewer(key, value, revision, ttl)` writes only when no higher revision
+is cached or remembered; `retire(key, revision, ttl)` removes the value and remembers the revision,
+so a write of an older one is refused for a while. On Redis both are one script.
+
+```ts
+await main.setIfNewer('order:1', json, revision, 600); // refused when a newer revision is cached
+await main.retire('order:1', revision, 600); // after the record changed in the store
+```
+
+**What it brings.**
+
+- A read that started before a write can never put the old value back.
+- leyyo/entity-mono's repositories and pair caches build on it; so does `@leyyo/cache-aside`.
+
+## Secondary keys that never lead to the wrong value (2026-11-10)
+
+**Situation.** A product is cached by id and by code. When the code changes, the old code's key
+still points to the product, or to nothing, and clearing every key of a record means knowing all
+of them.
+
+**In NestJS.** Hand-written key sets per record, cleared with several commands that are not atomic.
+
+**What Leyyo offers.** A link holds the full key of the value; a reference set holds a record's
+links. `setLinked` writes the value, its links and the reference together, `follow` reads a link
+and drops it when its value is gone, `purge` removes references with their keys. Each is one
+atomic script on Redis.
+
+**What it brings.**
+
+- Clearing a record by id also clears the links of its old values.
+- A link whose value is gone is dropped on the next read.
+
+## Cache-aside for any value, done once (2026-11-01, `cas` rule)
+
+**Situation.** Every service writes the same cache-aside code: read the cache, read the database,
+write the cache. Most forget the hard parts: a missing id hammered again and again (cache
+penetration), a hundred requests missing one key at once (a stampede), and the stale write above.
+
+**In NestJS.** cache-manager's `wrap` joins concurrent loads of one key, which covers single
+flight. "Not found" caching, invalidation by id with secondary keys and the stale-write guard are
+written by hand.
+
+**What Leyyo offers.** `CacheAside` of `@leyyo/cache-aside`: one per kind of value, with its
+loaders and TTLs (10 and 5 minutes by default, as the `cas` rule says).
+
+```ts
+const products = new CacheAside<Product>({
+  name: 'product',
+  load: (id) => productStore.find(id),
+  idOf: (p) => p.id,
+  links: { code: { load: (code) => productStore.findByCode(code), keyOf: (p) => p.code } },
+});
+
+await products.read('42');
+await products.readBy('code', 'ABC-1');
+await products.forget(['42']); // after any write of the source, an insert too
+```
+
+**What it brings.**
+
+- Negative caching, single flight per process, and loads that never overwrite a newer `forget`.
+- `Date` and `bigint` values come back as they went in (`cacheAsideCodec`).
+- A failing loader keeps nothing; the next read tries the source again.
+
+**Why it is shaped this way.** A link has no entry of "not found", so a record added a moment ago,
+on another pod too, is found by its code at once. The cost is that a missing code reaches the
+loader on every read today; caching it for 5 minutes, cleared by an insert, is planned (todo [4]).
+
+## A cache failure is a miss, and busy is not down (2026-11-15)
+
+**Situation.** Redis restarts, a command hangs on a socket lost without a reset (about 15 minutes
+until the system gives up), or the server answers `OOM`. A cache should slow the service, never
+break it, and a busy moment should not mark it down.
+
+**In NestJS.** cache-manager passes the store's errors through; whether a Redis error fails the
+request is decided per call site.
+
+**What Leyyo offers.** Errors of every driver come out as `CacheUnavailableError` (503, the only
+one that marks a connection down), `CacheTimeoutError` (504), `CacheQuotaError` (429),
+`CacheConflictError` (409) and `CacheServerError`. Every command is bounded (`commandTimeoutMs`,
+2 s); after a timeout the Redis client of a single server is replaced. `.optional()` lets the
+application start without the cache.
+
+**What it brings.**
+
+- cache-aside reads any failure as a miss, with nothing logged per call.
+- A hung socket costs 2 seconds, not 15 minutes.
+- Callers recognize the failure by class, on Redis and Memcached alike.
+
+## One server, a Cluster or a proxy, said where it is set up
+
+**Situation.** The same code runs against a single Redis in development, a Redis Cluster in one
+environment and Twemproxy in another. Multi-key scripts and `MULTI` break silently on the last two.
+
+**In NestJS.** The Keyv store is chosen per environment; what works on which topology is learned in
+production.
+
+**What Leyyo offers.** The setup says `.cluster()` or `.proxy()`; the driver adapts (key by key, a
+pipeline instead of `MULTI`, scripts in steps) and checks at start that a connection set up as one
+server really is one (`leyyo.cache.redis.wrong-topology`).
+
+```ts
+CacheRedis.named('sessions').configure({ url: sessionsUrl, prefix: 'auth' }).cluster();
+```
+
+**What it brings.**
+
+- A wrong topology fails at start, not in a script at runtime.
+- `deleteByPrefix` runs only where `SCAN` can see every key (`canScan`); elsewhere entries end with
+  their TTL.
+
+## A memory cache and a shared suite
+
+**Situation.** Tests of code that caches need a cache with the same semantics, and three drivers
+must behave alike.
+
+**In NestJS.** cache-manager's memory store, which has no revision or link semantics.
+
+**What Leyyo offers.** `CacheMemory` of `@leyyo/cache/testing` implements the whole API;
+`cacheSuite` is the tests every driver passes, run when its server is set (`CACHE_REDIS_URL`,
+`CACHE_IOREDIS_URL`, `CACHE_MEMCACHED_SERVER`).
+
+**What it brings.**
+
+- Unit tests run without Redis, with production semantics.
+
+## Health, metrics and hooks of every connection
+
+**Situation.** Each cache connection should be in the readiness checks, count hits and misses, and
+tell a registry when it opens.
+
+**In NestJS.** `@nestjs/terminus` has no cache indicator; metrics and hooks are written by hand.
+
+**What Leyyo offers.** `CacheHost` registers a health check per connection, `cacheMetrics` counts
+`cache_requests_total` (`hit`, `miss`, `ok`, `error`) and `cache_operation_duration_seconds`,
+`cache.hook(...)` hears connections open and close, with secrets as digests.
+
+**What it brings.**
+
+- Hit rates per connection and operation without wiring.
+
+## At parity with NestJS
+
+- Get, set and delete with a TTL, and joining concurrent loads of one key (`wrap`): cache-manager
+  does the same.
+- Redis through node-redis or ioredis (Sentinel included), and Memcached: Keyv has stores for them.
