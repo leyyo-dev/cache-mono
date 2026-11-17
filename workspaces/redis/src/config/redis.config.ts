@@ -18,12 +18,12 @@ export interface CacheRedisOptions extends CacheOptions {
 @Config(CACHE_REDIS_CONFIG, { prefix: 'CACHE_REDIS', onDemand: true })
 export class CacheRedisConfig implements CacheRedisOptions {
   /** `CACHE_REDIS_URL`: `redis://user:password@host:6379/0`. */
-  @Field('text') @Secret() @Sealed() url!: string;
+  @Field('leyyo.core.PlainText') @Secret() @Sealed() url!: string;
   /** `CACHE_REDIS_PREFIX`: the prefix of every key; the service name when missing. */
-  @Field('text | undefined') @Sealed() prefix: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() prefix: string | undefined;
   /**
    * `CACHE_REDIS_COMMAND_TIMEOUT_MS`: the longest wait for one command, 2000 by default; `0`
    * waits without a limit. A tuning field: not sealed.
    */
-  @Field('integer') commandTimeoutMs = CACHE_DEFAULT_COMMAND_TIMEOUT_MS;
+  @Field('leyyo.core.Integer') commandTimeoutMs = CACHE_DEFAULT_COMMAND_TIMEOUT_MS;
 }
