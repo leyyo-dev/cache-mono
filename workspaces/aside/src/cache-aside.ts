@@ -213,10 +213,11 @@ export class CacheAside<T> {
   }
 
   /**
-   * The value of an id: from the cache, or from the loader.
+   * The value of an id: from the cache, or from the loader; `load` replaces the loader of the
+   * options for this read (`@Cacheable` loads by calling the method with the call's arguments).
    * @throws {Error} what the loader throws.
    */
-  async read(id: string): Promise<T | undefined> {
+  async read(id: string, load?: () => Promise<T | undefined>): Promise<T | undefined> {
     const connection = cache.get(this._options.cache);
     const key = this._key(id);
     const cached = await this._get(connection, key);
@@ -224,7 +225,7 @@ export class CacheAside<T> {
     if (decoded !== undefined) {
       return decoded.value;
     }
-    return this._loadOne(connection, id);
+    return this._loadOne(connection, id, load);
   }
 
   /**
@@ -504,14 +505,18 @@ export class CacheAside<T> {
   }
 
   /** Loads one id, joining a load of it that runs already. */
-  private _loadOne(connection: CacheBase, id: string): Promise<T | undefined> {
+  private _loadOne(
+    connection: CacheBase,
+    id: string,
+    load?: () => Promise<T | undefined>,
+  ): Promise<T | undefined> {
     const running = this._flights.get(id);
     if (running !== undefined) {
       return running;
     }
     const revision = Date.now();
     const loading: Promise<T | undefined> = (async (): Promise<T | undefined> => {
-      const value = await this._options.load(id);
+      const value = await (load === undefined ? this._options.load(id) : load());
       await this._keep(connection, [[id, value]], revision);
       return value;
     })().finally(() => {

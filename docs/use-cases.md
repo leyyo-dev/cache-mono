@@ -127,6 +127,33 @@ application start without the cache.
 - A hung socket costs 2 seconds, not 15 minutes.
 - Callers recognize the failure by class, on Redis and Memcached alike.
 
+## Caching a service method: `@Cacheable` (2026-11-18)
+
+**Situation.** An exchange rate, a product's price or a user's profile is read far more than it
+changes, and its source is slow or paid per call. The answer of a price often depends on more than
+the arguments: the tenant or the caller's language.
+
+**In NestJS.** `CacheInterceptor` caches whole HTTP answers by URL; a service method needs
+`cacheManager.get` / `set` by hand, or a community decorator. Nothing keeps "not found", joins the
+calls of one key, or keeps a tenant's value from reaching another tenant: the key is the
+developer's to get right.
+
+**What Leyyo offers.** `@Cacheable` and `@CacheEvict` of `@leyyo/cache-aside`, Spring's names on
+Leyyo's cache-aside: `@Cacheable({ name: 'fx-rate' }) rate(pair)` and `@CacheEvict({ name:
+'fx-rate' }) setRate(pair, rate)`. Beside the arguments, `context` names the fields of the call's
+context the answer depends on: `@Cacheable({ name: 'price', context: [tenant.tokens.id] })`.
+
+**What it brings.**
+
+- The `cas` rule on any method: negative entries, one call of the method per key at a time, a
+  cache that is down costs a call, never a failure.
+- Keys that follow the call's context, so a tenant's or a language's value stays its own;
+  personal data in a key is a hash.
+- An eviction retires the key, so a read that began before the write cannot put the old value
+  back.
+- Built on `defineMethodInterceptor` of `@leyyo/core`, like `@Retryable`, `@CircuitBreaker` and
+  `@Transactional`.
+
 ## One server, a Cluster or a proxy, said where it is set up
 
 **Situation.** The same code runs against a single Redis in development, a Redis Cluster in one

@@ -101,12 +101,46 @@ await products.forget(['42']);
   failing loader keeps nothing, also one that throws before it returns a promise; the next read
   tries the source again.
 
+## On service methods: `@Cacheable` and `@CacheEvict`
+
+The same cache-aside on any async method of a class, Spring's way:
+
+```ts
+class RateService {
+  @Cacheable({ name: 'fx-rate', ttlSeconds: 300 })
+  async rate(pair: string): Promise<FxRate | undefined> {
+    return this.remote.rate(pair);
+  }
+
+  @CacheEvict({ name: 'fx-rate' }) // drops `pair` once the write succeeded
+  async setRate(pair: string, rate: FxRate): Promise<void> {
+    await this.store.save(pair, rate);
+  }
+
+  // The answer depends on the caller's tenant: its value is part of the key.
+  @Cacheable({ name: 'price', context: [tenant.tokens.id], key: (sku, currency) => `${sku}:${currency}` })
+  async price(sku: string, currency: string): Promise<Price> { ... }
+}
+```
+
+- The key is the one string or number argument, `-` without arguments, or `key` for any other
+  method; `@CacheEvict` drops its first argument unless `key` says otherwise.
+- `context` names fields of the call's context (`asl`) the answer depends on beside its arguments:
+  the tenant, the caller's language, the user. Their values are part of the key, so callers of
+  another tenant never get each other's values; a field marked `pii` goes in as a hash
+  (SHA-256), never as it is. `@CacheEvict` drops the entry of the caller's context.
+- Methods that share a name share their values, so their TTLs, connection and context fields
+  are one; calls of one key at the same time run the method once.
+
 ## Developer errors
 
-| Key                                | When                                              |
-| ---------------------------------- | ------------------------------------------------- |
-| `leyyo.cache.aside.invalid-name`   | the name or a link name is not kebab-case         |
-| `leyyo.cache.aside.invalid-ttl`    | a TTL is not a whole number of seconds, 1 or more |
-| `leyyo.cache.aside.no-id-of`       | links are given without `idOf`                    |
-| `leyyo.cache.aside.unknown-link`   | `readBy` names a link not given                   |
-| `leyyo.cache.aside.reserved-value` | `serialize` returned a text starting with `!`     |
+| Key                                    | When                                                                        |
+| -------------------------------------- | --------------------------------------------------------------------------- |
+| `leyyo.cache.aside.invalid-name`       | the name or a link name is not kebab-case                                   |
+| `leyyo.cache.aside.invalid-ttl`        | a TTL is not a whole number of seconds, 1 or more                           |
+| `leyyo.cache.aside.no-id-of`           | links are given without `idOf`                                              |
+| `leyyo.cache.aside.unknown-link`       | `readBy` names a link not given                                             |
+| `leyyo.cache.aside.reserved-value`     | `serialize` returned a text starting with `!`                               |
+| `leyyo.cache.aside.no-key`             | a cached method has other arguments than one string or number, and no `key` |
+| `leyyo.cache.aside.not-async`          | a method of `@Cacheable` or `@CacheEvict` returns no promise                |
+| `leyyo.cache.aside.cacheable-conflict` | two `@Cacheable` of one name differ in TTLs, connection or context          |
