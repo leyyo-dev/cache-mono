@@ -98,7 +98,7 @@ class CacheAsideCodecImpl implements CacheAsideCodec {
 /** The default codec of a cache-aside (tagged JSON keeping `Date` and `bigint`). */
 export const cacheAsideCodec: CacheAsideCodec = new CacheAsideCodecImpl();
 
-const log = logger.named('leyyo.cache.aside');
+const log = logger.named('leyyo.cache.CacheAside');
 
 /** A secondary key of a cache-aside. */
 export interface CacheAsideLink<T> {

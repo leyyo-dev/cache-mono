@@ -115,7 +115,7 @@ export class CacheRedisSetup extends CacheTopologySetup<
   }
 }
 
-const log = logger.named('leyyo.cache.redis');
+const log = logger.named('leyyo.cache.CacheRedis');
 
 /**
  * A cache connection to Redis through node-redis:

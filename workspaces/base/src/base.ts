@@ -63,7 +63,7 @@ export type CacheErrorClass =
   | typeof CacheConflictError
   | typeof CacheServerError;
 
-const log = logger.named('leyyo.cache');
+const log = logger.named('leyyo.cache.CacheBase');
 
 /**
  * Where a connection takes its settings from, given by its setup: the options themselves, or the
@@ -238,7 +238,11 @@ export abstract class CacheBase<
     const given = native as Readonly<Record<string, unknown>>;
     const ignored = owned.filter((k) => given[k] !== undefined);
     if (ignored.length > 0) {
-      log.warn('options of .native(...) owned by leyyo are ignored', { cache: this.name, ignored });
+      log.warn('options of .native(...) owned by leyyo are ignored', {
+        cache: this.name,
+        driver: this.tech,
+        ignored,
+      });
     }
   }
 
@@ -940,6 +944,6 @@ export abstract class CacheBase<
    * `debug` by default.
    */
   protected commandTimedOut(op: string): void {
-    log.debug('a cache command ran out of its time', { cache: this.name, op });
+    log.debug('a cache command ran out of its time', { cache: this.name, driver: this.tech, op });
   }
 }

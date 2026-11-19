@@ -40,7 +40,7 @@ const CLUSTER_OWNED: readonly string[] = [
   'sentinels',
 ];
 
-const log = logger.named('leyyo.cache.ioredis');
+const log = logger.named('leyyo.cache.CacheIoredis');
 
 /** ioredis's own limit for opening a socket when `.native(...)` sets none (its default). */
 const CONNECT_TIMEOUT_MS = 10000;

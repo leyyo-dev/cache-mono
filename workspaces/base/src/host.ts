@@ -12,7 +12,7 @@ import { cache, type CachePoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const cachePool = cache as CachePoolImpl;
-const log = logger.named('leyyo.cache');
+const log = logger.named('leyyo.cache.CacheHost');
 
 /**
  * Puts the cache connections into the lifecycle: they open at bootstrap and close at shutdown.
