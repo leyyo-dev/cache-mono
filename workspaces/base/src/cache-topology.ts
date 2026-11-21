@@ -1,4 +1,4 @@
-// samet-define:literal
+// leyyo-define:literal
 const ITEMS = ['standalone', 'cluster', 'proxy'] as const;
 /**
  * How the servers of a cache stand: one server (or a primary with Sentinel), a Redis Cluster, or
