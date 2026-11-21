@@ -47,24 +47,24 @@ forget by id only:
 ```ts
 import { CacheAside } from '@leyyo/cache-aside';
 
-const products = new CacheAside<Product>({
-  name: 'product', // a value is kept under <prefix>:product:@:{<id>}
-  load: (id) => productStore.find(id),
-  loadMany: (ids) => productStore.findMany(ids), // optional
+const bikes = new CacheAside<Bike>({
+  name: 'bike', // a value is kept under <prefix>:bike:@:{<id>}
+  load: (id) => bikeStore.find(id),
+  loadMany: (ids) => bikeStore.findMany(ids), // optional
   idOf: (p) => p.id,
   // optional secondary keys: how to load by each, and the key of a value
-  links: { code: { load: (code) => productStore.findByCode(code), keyOf: (p) => p.code } },
+  links: { code: { load: (code) => bikeStore.findByCode(code), keyOf: (p) => p.code } },
   ttlSeconds: 600, // the default
   missingTtlSeconds: 300, // the default
   cache: 'main', // the default connection
 });
 
-await products.read('42');
-await products.readMany(['42', '43']);
-await products.readBy('code', 'ABC-1');
+await bikes.read('42');
+await bikes.readMany(['42', '43']);
+await bikes.readBy('code', 'ABC-1');
 
 // after any write of the source (an insert too), by id only
-await products.forget(['42']);
+await bikes.forget(['42']);
 ```
 
 - A read takes the cache first, then its entry of "not found", then the loader, and keeps what
@@ -82,9 +82,9 @@ await products.forget(['42']);
   it writes with the time it started, and `forget` leaves every running `readBy` behind, so the
   next one loads again. A cache that fails when `forget` runs is logged as a warning; its entries
   end with their TTL.
-- Two kinds of keys serve the links: a link (`product:#code:ABC => <prefix>:product:@:{42}`, the
+- Two kinds of keys serve the links: a link (`bike:#code:ABC => <prefix>:bike:@:{42}`, the
   full key of the value, one per secondary key)
-  and the reference of the id (`product:$:{42} => [its links]`). `forget` by id reads the
+  and the reference of the id (`bike:$:{42} => [its links]`). `forget` by id reads the
   reference and drops the links with the value, so a code that changed leads nowhere at once.
   The reference holds full keys. On Redis each step is one atomic script of `@leyyo/cache`:
   `readBy` follows the link to the value (`follow`, which drops a link whose value is gone), a

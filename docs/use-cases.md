@@ -54,8 +54,8 @@ await main.retire('order:1', revision, 600); // after the record changed in the 
 
 ## Secondary keys that never lead to the wrong value (2026-11-10)
 
-**Situation.** A product is cached by id and by code. When the code changes, the old code's key
-still points to the product, or to nothing, and clearing every key of a record means knowing all
+**Situation.** A bike is cached by id and by code. When the code changes, the old code's key
+still points to the bike, or to nothing, and clearing every key of a record means knowing all
 of them.
 
 **In NestJS.** Hand-written key sets per record, cleared with several commands that are not atomic.
@@ -84,16 +84,16 @@ written by hand.
 loaders and TTLs (10 and 5 minutes by default, as the `cas` rule says).
 
 ```ts
-const products = new CacheAside<Product>({
-  name: 'product',
-  load: (id) => productStore.find(id),
+const bikes = new CacheAside<Bike>({
+  name: 'bike',
+  load: (id) => bikeStore.find(id),
   idOf: (p) => p.id,
-  links: { code: { load: (code) => productStore.findByCode(code), keyOf: (p) => p.code } },
+  links: { code: { load: (code) => bikeStore.findByCode(code), keyOf: (p) => p.code } },
 });
 
-await products.read('42');
-await products.readBy('code', 'ABC-1');
-await products.forget(['42']); // after any write of the source, an insert too
+await bikes.read('42');
+await bikes.readBy('code', 'ABC-1');
+await bikes.forget(['42']); // after any write of the source, an insert too
 ```
 
 **What it brings.**
@@ -129,7 +129,7 @@ application start without the cache.
 
 ## Caching a service method: `@Cacheable` (2026-11-18)
 
-**Situation.** An exchange rate, a product's price or a user's profile is read far more than it
+**Situation.** An exchange rate, a bike's price or a user's profile is read far more than it
 changes, and its source is slow or paid per call. The answer of a price often depends on more than
 the arguments: the tenant or the caller's language.
 
