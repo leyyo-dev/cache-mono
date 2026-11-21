@@ -38,10 +38,7 @@ export class CacheHost {
           name: c.name,
           open: () => c.connect(),
           // A client that reconnects on its own counts as open; only an answer tells it is back.
-          probe: async () => {
-            await c.connect();
-            await c.ping();
-          },
+          probe: () => connections.probe(c),
           unavailable: () => new CacheUnavailableError({ cache: c.name, op: 'down' }),
         }),
       ),

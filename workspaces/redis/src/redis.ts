@@ -1,4 +1,4 @@
-import { DeveloperError, logger } from '@leyyo/core';
+import { closing, DeveloperError, logger } from '@leyyo/core';
 import {
   CacheBase,
   CacheTopologySetup,
@@ -313,7 +313,11 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
         } else {
           this._client = client as RedisClient;
         }
-        old.close().catch(() => undefined);
+        void closing.quietly(() => old.close(), {
+          area: 'cache',
+          tech: 'redis',
+          what: 'replaced client',
+        });
         // A close only drains: `isOpen` is false at once while the socket waits for answers a
         // lost server never sends, so the old client is destroyed whatever it says (destroy is
         // idempotent).
