@@ -8,10 +8,9 @@ import {
   OnShutdown,
 } from '@leyyo/core';
 import { CacheUnavailableError } from './errors/cache-unavailable.error.ts';
-import { cache, type CachePoolImpl } from './pool.ts';
+import { cache } from './pool.ts';
 
 // The pool with the methods the package uses itself.
-const cachePool = cache as CachePoolImpl;
 const log = logger.named('leyyo.cache.CacheHost');
 
 /**
@@ -30,9 +29,9 @@ export class CacheHost {
    */
   @OnBootstrap()
   async connect(): Promise<void> {
-    cachePool.verify();
+    cache.$leyyo.verify();
     await Promise.all(
-      cachePool.list().map((c) =>
+      cache.list().map((c) =>
         connections.open({
           area: 'cache',
           name: c.name,
@@ -53,7 +52,7 @@ export class CacheHost {
   @OnShutdown()
   async close(): Promise<void> {
     connections.stop('cache');
-    const list = cachePool.list();
+    const list = cache.list();
     const results = await Promise.allSettled(list.map((c) => c.close()));
     results.forEach((r, index) => {
       if (r.status === 'rejected') {
@@ -64,7 +63,7 @@ export class CacheHost {
 
   /** A non-critical check per connection, registered once per process. */
   private _registerChecks(): void {
-    for (const connection of cachePool.list()) {
+    for (const connection of cache.list()) {
       const name = `cache-${connection.name}`;
       if (!healthChecks.has(name)) {
         healthChecks.register({

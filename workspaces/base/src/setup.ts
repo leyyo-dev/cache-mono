@@ -12,10 +12,9 @@ import {
 import type { CacheHook } from './hooks.ts';
 import type { CacheTopology } from './cache-topology.ts';
 import { CACHE_DEFAULT_NAME, type CacheBase, type CacheSettings } from './base.ts';
-import { cache, type CachePoolImpl } from './pool.ts';
+import { cache } from './pool.ts';
 
 // The pool with the methods the package uses itself.
-const cachePool = cache as CachePoolImpl;
 
 /** Creates a connection from where its settings come from, its name and `.native(...)`. */
 export type CacheFactory<D extends CacheBase, O extends object, C extends object, L> = (
@@ -73,7 +72,7 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
       owner: '@leyyo/cache',
       skipCreator: true,
     });
-    cachePool.track(this);
+    cache.$leyyo.track(this);
   }
 
   /**
@@ -145,7 +144,7 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
     this._assertOpen();
     attachGuard.check({ kind: 'cache', name: this._name, owner: '@leyyo/cache' });
     const connection = this._build();
-    cachePool.add(this, connection);
+    cache.$leyyo.add(this, connection);
     return connection;
   }
 
@@ -158,7 +157,7 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
       build: () => {
         this._assertOpen();
         const connection = this._build();
-        cachePool.untrack(this);
+        cache.$leyyo.untrack(this);
         return connection;
       },
     };
