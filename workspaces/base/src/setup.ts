@@ -1,12 +1,13 @@
 import {
   attachGuard,
-  connections,
-  DeveloperError,
-  sourceSettings,
   type ConfigClass,
   type ConfigRef,
+  connections,
+  DeveloperError,
   HookSet,
   type HookTransport,
+  setupChecks,
+  sourceSettings,
   type TransportHookOptions,
 } from '@leyyo/core';
 import type { CacheHook } from './hooks.ts';
@@ -32,7 +33,7 @@ export interface CacheSetupLeyyo<D extends CacheBase> {
    * Creates the connection without adding it to the pool, for a package that owns it: no
    * `attachGuard`, no name in `cache`; the package opens and closes it.
    * @throws {DeveloperError} `leyyo.cache.missing-options`, `leyyo.cache.no-config`,
-   * `leyyo.cache.attached`.
+   * `leyyo.core.setup.attached`.
    */
   build(): D;
 }
@@ -80,7 +81,7 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
    * bootstrap from the environment and the config files: the FQN token (`CACHE_REDIS_CONFIG`), the
    * config class, or an arrow returning it. A connection named other than `main` reads
    * `<PREFIX>_<NAME>_*` (`CACHE_REDIS_SESSIONS_URL`).
-   * @throws {DeveloperError} `leyyo.cache.repeated-option`, `leyyo.cache.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   configure(value: O | ConfigRef<C>): this {
     this._assertOpen();
@@ -92,7 +93,7 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
   /**
    * The library's own options, which no environment variable carries (TLS objects, timeouts of
    * the client). Leyyo's own settings win over them; the driver says which.
-   * @throws {DeveloperError} `leyyo.cache.repeated-option`, `leyyo.cache.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   native(options: L): this {
     this._assertOpen();
@@ -105,7 +106,7 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
    * Makes the connection optional: the application starts without it. When it cannot open, it is
    * logged once as down and tried again in the background; its operations fail at once with
    * `CacheUnavailableError` until it is back. Every connection is required otherwise, caches too.
-   * @throws {DeveloperError} `leyyo.cache.repeated-option`, `leyyo.cache.attached`.
+   * @throws {DeveloperError} `leyyo.core.setup.repeated-option`, `leyyo.core.setup.attached`.
    */
   optional(): this {
     this._assertOpen();
@@ -123,7 +124,7 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
    * unless one of those was attached with `override` (`docs/hooks.md` of leyyo/common-mono,
    * section 1.1). With a `digestKey`, secrets of the config go out as digests. Only the
    * application attaches.
-   * @throws {DeveloperError} `leyyo.cache.attached`, `leyyo.core.pool.attach-in-construction`,
+   * @throws {DeveloperError} `leyyo.core.setup.attached`, `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package`.
    */
   hook(value: CacheHook | HookTransport, options?: TransportHookOptions): this {
@@ -137,7 +138,7 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
    * Creates the connection and adds it to the pool; it opens at bootstrap.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.cache.missing-options` without
-   * `.configure(...)`, `leyyo.cache.no-config`, `leyyo.cache.attached`,
+   * `.configure(...)`, `leyyo.cache.no-config`, `leyyo.core.setup.attached`,
    * `leyyo.cache.duplicate-name` and the checks of the connection.
    */
   attach(): D {
@@ -193,37 +194,11 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
   }
 
   private _assertOnce(value: unknown, method: string): void {
-    if (value !== undefined) {
-      throw new DeveloperError(
-        'leyyo.cache.repeated-option',
-        `.${method}() can be called once on a cache setup`,
-        {
-          method,
-          hint:
-            method === 'optional'
-              ? 'A connection is optional or not; saying it twice is a slip in the setup.'
-              : `Each setup method sets one group of settings; a second .${method}(...) would silently replace the first.`,
-          fix:
-            method === 'optional'
-              ? `Call .optional() once on the "${this._name}" setup.`
-              : `Pass everything in one .${method}(...) call on the "${this._name}" setup; for a second connection create another setup: CacheRedis.named('other-name').configure(...).`,
-        },
-      );
-    }
+    setupChecks.once(value, method, { area: 'cache', name: this._name, className: 'CacheRedis' });
   }
 
   private _assertOpen(): void {
-    if (this._isUsed) {
-      throw new DeveloperError(
-        'leyyo.cache.attached',
-        'This cache setup is already attached; create a new one',
-        {
-          name: this._name,
-          hint: 'A setup builds its connection once, at .attach() or at the start; changing it afterwards would not reach the connection.',
-          fix: `Call .configure(...), .native(...), .hook(...) and .optional() before .attach() on the "${this._name}" setup; for another connection create a new setup: CacheRedis.named('other-name').configure(...).`,
-        },
-      );
-    }
+    setupChecks.open(this._isUsed, { area: 'cache', name: this._name, className: 'CacheRedis' });
   }
 }
 

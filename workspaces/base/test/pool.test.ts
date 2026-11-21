@@ -14,12 +14,12 @@ describe('[3.2] setup', () => {
     const setup = CacheMemory.create('a').configure({ prefix: 'x' });
     assert.equal(
       testTool.codeOf(() => setup.configure({ prefix: 'y' })),
-      'leyyo.cache.repeated-option',
+      'leyyo.core.setup.repeated-option',
     );
     setup.attach();
     assert.equal(
       testTool.codeOf(() => setup.attach()),
-      'leyyo.cache.attached',
+      'leyyo.core.setup.attached',
     );
   });
 

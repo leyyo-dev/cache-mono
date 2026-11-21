@@ -187,7 +187,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 
 | Code                                  | Message                                                                                 |
 | ------------------------------------- | --------------------------------------------------------------------------------------- |
-| `leyyo.cache.attached`                | This cache setup is already attached; create a new one                                  |
+| `leyyo.core.setup.attached`           | This cache setup is already attached; create a new one                                  |
 | `leyyo.cache.duplicate-name`          | A cache connection of this name is already attached                                     |
 | `leyyo.cache.invalid-command-timeout` | A cache command timeout is a whole number of milliseconds from 0 to 2147483647          |
 | `leyyo.cache.invalid-key`             | A cache key is not empty                                                                |
@@ -197,7 +197,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.cache.invalid-ttl`             | A cache TTL is a positive integer of seconds                                            |
 | `leyyo.cache.missing-options`         | A cache setup needs .configure(...) before .attach()                                    |
 | `leyyo.cache.not-found`               | No cache connection of this name                                                        |
-| `leyyo.cache.repeated-option`         | .${method}() can be called once on a cache setup                                        |
+| `leyyo.core.setup.repeated-option`    | .${method}() can be called once on a cache setup                                        |
 
 ## Literals
 
