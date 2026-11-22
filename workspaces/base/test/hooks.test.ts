@@ -5,16 +5,16 @@ import { testMatch, testTool } from '@leyyo/core/testing';
 import { cache, type SourceOpened } from '@leyyo/cache';
 import { CacheMemory } from '@leyyo/cache/testing';
 
-// The hooks of the area and of one connection are in the contract suite (contract.test.ts, [9.7]
-// and [9.8]); this is what the memory cache reports.
+// The hooks of the area and of one connection are in the contract suite (contract.test.ts);
+// this is what the memory cache reports.
 
 afterEach(() => {
   cache.$testReset();
   sourceHooks.$testReset();
 });
 
-describe('[8.1] hooks', () => {
-  test('[8.1.1] a hook object and a transport get opened and closed', async () => {
+describe('hooks', () => {
+  test('[cache-t70] a hook object and a transport get opened and closed', async () => {
     const opened: SourceOpened[] = [];
     const transport = testTool.transport();
     cache.hook({ opened: (e) => void opened.push(e) });

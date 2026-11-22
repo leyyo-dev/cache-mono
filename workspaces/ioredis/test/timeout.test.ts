@@ -27,8 +27,8 @@ afterEach(async () => {
   config.$testReset();
 });
 
-describe('[8.1] command timeout', () => {
-  test('[8.1.1] CACHE_IOREDIS_COMMAND_TIMEOUT_MS is 2000 by default and read from the config', () => {
+describe('command timeout', () => {
+  test('[cache-t95] CACHE_IOREDIS_COMMAND_TIMEOUT_MS is 2000 by default and read from the config', () => {
     config.load({ sources: [testTool.source({ CACHE_IOREDIS_URL: 'redis://127.0.0.1:1' })] });
     assert.equal(config.get(CacheIoredisConfig).commandTimeoutMs, 2000);
     config.$testReset();
@@ -43,7 +43,7 @@ describe('[8.1] command timeout', () => {
     assert.equal(config.get(CacheIoredisConfig).commandTimeoutMs, 150);
   });
 
-  test('[8.1.2] a wrong CACHE_IOREDIS_COMMAND_TIMEOUT_MS is a config error', async () => {
+  test('[cache-t96] a wrong CACHE_IOREDIS_COMMAND_TIMEOUT_MS is a config error', async () => {
     config.load({
       sources: [
         testTool.source({
@@ -56,7 +56,7 @@ describe('[8.1] command timeout', () => {
     await assert.rejects(redis.connect(), ConfigLoadError);
   });
 
-  test('[8.1.3] a command on a lost server fails in time with CacheTimeoutError, not unavailable', async () => {
+  test('[cache-t97] a command on a lost server fails in time with CacheTimeoutError, not unavailable', async () => {
     const server = await serverOf();
     const redis = CacheIoredis.create('lost')
       .configure({ url: server.url, prefix: 't', commandTimeoutMs: 200 })
@@ -71,7 +71,7 @@ describe('[8.1] command timeout', () => {
     assert.ok(Date.now() - startedAt < 1500);
   });
 
-  test('[8.1.4] the ping of a lost server is bounded too', async () => {
+  test('[cache-t98] the ping of a lost server is bounded too', async () => {
     const server = await serverOf();
     const redis = CacheIoredis.create('ping')
       .configure({ url: server.url, prefix: 't', commandTimeoutMs: 200 })
@@ -81,7 +81,7 @@ describe('[8.1] command timeout', () => {
     await assert.rejects(redis.ping(), CacheTimeoutError);
   });
 
-  test('[8.1.5] after a timeout the socket is dropped and the next command is answered', async () => {
+  test('[cache-t99] after a timeout the socket is dropped and the next command is answered', async () => {
     const server = await serverOf();
     const redis = CacheIoredis.create('replaced')
       .configure({ url: server.url, prefix: 't', commandTimeoutMs: 200 })
@@ -107,7 +107,7 @@ describe('[8.1] command timeout', () => {
     });
   });
 
-  test('[8.1.6] opening on a server that never answers fails in time', async () => {
+  test('[cache-t100] opening on a server that never answers fails in time', async () => {
     const server = await serverOf({ silent: true });
     const redis = CacheIoredis.create('silent')
       .configure({ url: server.url, prefix: 't', commandTimeoutMs: 200 })
@@ -118,7 +118,7 @@ describe('[8.1] command timeout', () => {
     assert.ok(Date.now() - startedAt < 1500);
   });
 
-  test('[8.1.7] 0 turns the timeout off', async () => {
+  test('[cache-t101] 0 turns the timeout off', async () => {
     const server = await serverOf();
     const redis = CacheIoredis.create('off')
       .configure({ url: server.url, prefix: 't', commandTimeoutMs: 0 })
@@ -142,8 +142,8 @@ describe('[8.1] command timeout', () => {
   });
 });
 
-describe('[8.2] bounded close', () => {
-  test('[8.2.1] without a command timeout, a close on a lost server still ends: the connection is dropped', async () => {
+describe('bounded close', () => {
+  test('[cache-t102] without a command timeout, a close on a lost server still ends: the connection is dropped', async () => {
     const server = await serverOf();
     const redis = CacheIoredis.create('close-off')
       .configure({ url: server.url, prefix: 't', commandTimeoutMs: 0 })
@@ -161,7 +161,7 @@ describe('[8.2] bounded close', () => {
     assert.equal(await pending, 'failed');
   });
 
-  test('[8.2.2] a QUIT that runs out of its time never fails the close; the connection is dropped', async () => {
+  test('[cache-t103] a QUIT that runs out of its time never fails the close; the connection is dropped', async () => {
     const server = await serverOf();
     const redis = CacheIoredis.create('close-lost')
       .configure({ url: server.url, prefix: 't', commandTimeoutMs: 200 })
@@ -175,7 +175,7 @@ describe('[8.2] bounded close', () => {
     });
   });
 
-  test('[8.2.3] a CACHE_IOREDIS_COMMAND_TIMEOUT_MS out of range is refused at the open', async () => {
+  test('[cache-t104] a CACHE_IOREDIS_COMMAND_TIMEOUT_MS out of range is refused at the open', async () => {
     config.load({
       sources: [
         testTool.source({

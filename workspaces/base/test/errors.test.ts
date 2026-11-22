@@ -53,8 +53,8 @@ async function failingOf(
 const replyClassOf = (e: unknown): CacheErrorClass | undefined =>
   isReply(e) ? (e.message.startsWith('OOM') ? CacheQuotaError : CacheServerError) : undefined;
 
-describe('[10.1] errors of the server', () => {
-  test('[10.1.1] a limit of the server is CacheQuotaError and leaves the connection up', async () => {
+describe('errors of the server', () => {
+  test('[cache-t65] a limit of the server is CacheQuotaError and leaves the connection up', async () => {
     const memory = await failingOf('full', replyOf('OOM command not allowed'), replyClassOf);
     const error = await testTool.rejectionOf(() => memory.get('a'));
     assert.ok(error instanceof CacheQuotaError);
@@ -62,19 +62,19 @@ describe('[10.1] errors of the server', () => {
     assert.equal(connections.find('cache', 'full')?.isUp, true);
   });
 
-  test('[10.1.2] another reply of the server is CacheServerError and leaves the connection up', async () => {
+  test('[cache-t66] another reply of the server is CacheServerError and leaves the connection up', async () => {
     const memory = await failingOf('wrong', replyOf('WRONGTYPE Operation'), replyClassOf);
     await assert.rejects(memory.get('a'), CacheServerError);
     assert.equal(connections.find('cache', 'wrong')?.isUp, true);
   });
 
-  test('[10.1.3] a failure the driver does not map is CacheUnavailableError and marks the connection down', async () => {
+  test('[cache-t67] a failure the driver does not map is CacheUnavailableError and marks the connection down', async () => {
     const memory = await failingOf('lost', new Error('socket closed'), replyClassOf);
     await assert.rejects(memory.get('a'), CacheUnavailableError);
     assert.equal(connections.find('cache', 'lost')?.isUp, false);
   });
 
-  test('[10.1.4] a driver without errorClassOf leaves every failure to CacheUnavailableError', async () => {
+  test('[cache-t68] a driver without errorClassOf leaves every failure to CacheUnavailableError', async () => {
     const memory = await failingOf('plain', replyOf('OOM command not allowed'));
     await assert.rejects(memory.get('a'), CacheUnavailableError);
     assert.equal(connections.find('cache', 'plain')?.isUp, false);

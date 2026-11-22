@@ -23,8 +23,8 @@ function sumOf(
     .reduce((sum, c) => sum + (c.op === 'observe' ? 1 : c.value), 0);
 }
 
-describe('[7.1] metrics', () => {
-  test('[7.1.1] requests are counted by operation and result, and timed', async () => {
+describe('metrics', () => {
+  test('[cache-t71] requests are counted by operation and result, and timed', async () => {
     config.load({ sources: [testTool.source()] });
     const infra = testTool.infra();
     const main = CacheMemory.create('main').configure({ prefix: 'test' }).attach();

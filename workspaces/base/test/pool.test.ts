@@ -9,8 +9,8 @@ afterEach(() => {
   cache.$testReset();
 });
 
-describe('[3.2] setup', () => {
-  test('[3.2.1] each setup method is called once and a setup is attached once', () => {
+describe('setup', () => {
+  test('[cache-t72] each setup method is called once and a setup is attached once', () => {
     const setup = CacheMemory.create('a').configure({ prefix: 'x' });
     assert.equal(
       testTool.codeOf(() => setup.configure({ prefix: 'y' })),
@@ -23,20 +23,20 @@ describe('[3.2] setup', () => {
     );
   });
 
-  test('[3.2.2] checks the prefix', () => {
+  test('[cache-t73] checks the prefix', () => {
     assert.equal(
       testTool.codeOf(() => CacheMemory.create('b').configure({ prefix: 'x:' }).attach()),
       'leyyo.cache.invalid-prefix',
     );
   });
 
-  test('[3.2.3] the prefix is the service name by default', () => {
+  test('[cache-t74] the prefix is the service name by default', () => {
     assert.equal(CacheMemory.create('c').configure({}).attach().prefix, systemInfo.serviceName);
   });
 });
 
-describe('[3.4] configure', () => {
-  test('[3.4.1] is required; the memory cache has no config and takes only options', () => {
+describe('configure', () => {
+  test('[cache-t75] is required; the memory cache has no config and takes only options', () => {
     assert.equal(
       testTool.codeOf(() => CacheMemory.create('a').attach()),
       'leyyo.cache.missing-options',
@@ -74,8 +74,8 @@ class GatedMemory extends CacheMemory {
   }
 }
 
-describe('[3.5] connect and close', () => {
-  test('[3.5.1] a second connect shares the open in flight; close waits for it and closes it', async () => {
+describe('connect and close', () => {
+  test('[cache-t76] a second connect shares the open in flight; close waits for it and closes it', async () => {
     const memory = GatedMemory.gated('slow').configure({}).attach();
     let release: () => void = () => undefined;
     memory.openGate = new Promise((resolve) => {
@@ -90,7 +90,7 @@ describe('[3.5] connect and close', () => {
     assert.equal(memory.isConnected, false);
   });
 
-  test('[3.5.2] a connection that fails to close is logged as a warning with its name', async () => {
+  test('[cache-t77] a connection that fails to close is logged as a warning with its name', async () => {
     const broken = GatedMemory.gated('broken').configure({}).attach();
     const other = GatedMemory.gated('other').configure({}).attach();
     await broken.connect();

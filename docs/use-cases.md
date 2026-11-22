@@ -30,6 +30,8 @@ await cache.get('main').set('order:1', json, 600);
 - No key without a TTL, and no service reading another's keys by accident.
 - The same API on Redis (node-redis or ioredis) and Memcached.
 
+**cache-u8**
+
 ## Writes guarded by a revision (2026-11-01)
 
 **Situation.** A read loads a record from the database, a write changes it and clears the cache,
@@ -52,6 +54,8 @@ await main.retire('order:1', revision, 600); // after the record changed in the 
 - A read that started before a write can never put the old value back.
 - leyyo/entity-mono's repositories and pair caches build on it; so does `@leyyo/cache-aside`.
 
+**cache-u9**
+
 ## Secondary keys that never lead to the wrong value (2026-11-10)
 
 **Situation.** A bike is cached by id and by code. When the code changes, the old code's key
@@ -69,6 +73,8 @@ atomic script on Redis.
 
 - Clearing a record by id also clears the links of its old values.
 - A link whose value is gone is dropped on the next read.
+
+**cache-u10**
 
 ## Cache-aside for any value, done once (2026-11-01, `cas` rule)
 
@@ -106,6 +112,8 @@ await bikes.forget(['42']); // after any write of the source, an insert too
 on another pod too, is found by its code at once. The cost is that a missing code reaches the
 loader on every read today; caching it for 5 minutes, cleared by an insert, is planned (todo [4]).
 
+**cache-u11**
+
 ## A cache failure is a miss, and busy is not down (2026-11-15)
 
 **Situation.** Redis restarts, a command hangs on a socket lost without a reset (about 15 minutes
@@ -126,6 +134,8 @@ application start without the cache.
 - cache-aside reads any failure as a miss, with nothing logged per call.
 - A hung socket costs 2 seconds, not 15 minutes.
 - Callers recognize the failure by class, on Redis and Memcached alike.
+
+**cache-u12**
 
 ## Caching a service method: `@Cacheable` (2026-11-18)
 
@@ -154,6 +164,8 @@ context the answer depends on: `@Cacheable({ name: 'price', context: [tenant.tok
 - Built on `defineMethodInterceptor` of `@leyyo/core`, like `@Retryable`, `@CircuitBreaker` and
   `@Transactional`.
 
+**cache-u13**
+
 ## One server, a Cluster or a proxy, said where it is set up
 
 **Situation.** The same code runs against a single Redis in development, a Redis Cluster in one
@@ -176,6 +188,8 @@ CacheRedis.named('sessions').configure({ url: sessionsUrl, prefix: 'auth' }).clu
 - `deleteByPrefix` runs only where `SCAN` can see every key (`canScan`); elsewhere entries end with
   their TTL.
 
+**cache-u14**
+
 ## A memory cache and a shared suite
 
 **Situation.** Tests of code that caches need a cache with the same semantics, and three drivers
@@ -190,6 +204,8 @@ must behave alike.
 **What it brings.**
 
 - Unit tests run without Redis, with production semantics.
+
+**cache-u15**
 
 ## Health, metrics and hooks of every connection
 
@@ -206,8 +222,12 @@ tell a registry when it opens.
 
 - Hit rates per connection and operation without wiring.
 
+**cache-u16**
+
 ## At parity with NestJS
 
 - Get, set and delete with a TTL, and joining concurrent loads of one key (`wrap`): cache-manager
   does the same.
 - Redis through node-redis or ioredis (Sentinel included), and Memcached: Keyv has stores for them.
+
+**cache-u17**

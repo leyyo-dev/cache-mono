@@ -27,8 +27,8 @@ async function failure(work: () => Promise<void> | void): Promise<DeveloperError
   return error;
 }
 
-describe('[6.1] single server', () => {
-  test('[6.1.1] a single server passes; a cluster and a proxy are developer errors', async () => {
+describe('single server', () => {
+  test('[cache-t128] a single server passes; a cluster and a proxy are developer errors', async () => {
     await redisSingleServer.verify(client('# Cluster\r\ncluster_enabled:0\r\n'), user);
     const cluster = await failure(() =>
       redisSingleServer.verify(client('# Cluster\r\ncluster_enabled:1\r\n'), user),
@@ -54,7 +54,7 @@ describe('[6.1] single server', () => {
     );
   });
 
-  test('[6.1.2] a failure of the network comes out as it is', async () => {
+  test('[cache-t129] a failure of the network comes out as it is', async () => {
     const down = new Error('connect ECONNREFUSED');
     await assert.rejects(redisSingleServer.verify(client('', down), user), (e: unknown) => {
       assert.equal(e, down);
@@ -62,7 +62,7 @@ describe('[6.1] single server', () => {
     });
   });
 
-  test('[6.1.3] a cache connection set up as a cluster or a proxy is not shared', async () => {
+  test('[cache-t130] a cache connection set up as a cluster or a proxy is not shared', async () => {
     const plain = CacheRedis.create('single-plain').configure({ url: 'redis://x' }).attach();
     redisSingleServer.assertShareable(plain, user);
     const cluster = CacheRedis.create('single-cluster')
@@ -103,34 +103,31 @@ const servers = { single: env['url'], cluster: env['clusterUrl'], proxy: env['pr
 // Against the local my-redis, my-redis-cluster and my-twemproxy when their URLs are set. Each is
 // opened as a plain connection (a proxy with .proxy(), which node-redis needs to talk to it), as
 // a driver does before it knows what the server is.
-describe.skipIf(Object.values(servers).some((u) => u === undefined))(
-  '[6.2] single server, live',
-  () => {
-    test('[6.2.1] the servers answer as a single server, a cluster and a proxy', async () => {
-      const kinds: Record<string, string> = {};
-      for (const [kind, url] of Object.entries(servers)) {
-        // As .proxy(): RESP2, no client info and no probe, so it opens on any of them.
-        const live = CacheRedis.create(`single-live-${kind}`)
-          .configure({ url: url ?? '' })
-          .proxy()
-          .attach();
-        await live.connect();
-        try {
-          await redisSingleServer.verify(live.native as RedisClient, user);
-          kinds[kind] = 'single';
-        } catch (e) {
-          kinds[kind] = e instanceof DeveloperError ? String(e.params['topology']) : 'failed';
-        } finally {
-          await live.close();
-        }
+describe.skipIf(Object.values(servers).some((u) => u === undefined))('single server, live', () => {
+  test('[cache-t131] the servers answer as a single server, a cluster and a proxy', async () => {
+    const kinds: Record<string, string> = {};
+    for (const [kind, url] of Object.entries(servers)) {
+      // As .proxy(): RESP2, no client info and no probe, so it opens on any of them.
+      const live = CacheRedis.create(`single-live-${kind}`)
+        .configure({ url: url ?? '' })
+        .proxy()
+        .attach();
+      await live.connect();
+      try {
+        await redisSingleServer.verify(live.native as RedisClient, user);
+        kinds[kind] = 'single';
+      } catch (e) {
+        kinds[kind] = e instanceof DeveloperError ? String(e.params['topology']) : 'failed';
+      } finally {
+        await live.close();
       }
-      testMatch.same(kinds, { single: 'single', cluster: 'cluster', proxy: 'proxy' });
-    });
-  },
-);
+    }
+    testMatch.same(kinds, { single: 'single', cluster: 'cluster', proxy: 'proxy' });
+  });
+});
 
-describe('[6.3] the server of a cache connection', () => {
-  test('[6.3.1] .singleServer(...) excludes .cluster() and .proxy()', () => {
+describe('the server of a cache connection', () => {
+  test('[cache-t132] .singleServer(...) excludes .cluster() and .proxy()', () => {
     const setup = CacheRedis.create('single-only')
       .configure({ url: 'redis://x' })
       .singleServer(user);
@@ -149,9 +146,9 @@ describe('[6.3] the server of a cache connection', () => {
 // A connection set up as one server finds out at open what its server really is, without hanging
 // on a proxy; against the local my-redis, my-redis-cluster and my-twemproxy.
 describe.skipIf(Object.values(servers).some((u) => u === undefined))(
-  '[6.4] the server of a cache connection, live',
+  'the server of a cache connection, live',
   () => {
-    test('[6.4.1] a cluster node and a proxy are wrong for a connection set up as one server', async () => {
+    test('[cache-t133] a cluster node and a proxy are wrong for a connection set up as one server', async () => {
       const codes: Record<string, string> = {};
       for (const [kind, url] of Object.entries(servers)) {
         const live = CacheRedis.create(`single-open-${kind}`)
@@ -174,7 +171,7 @@ describe.skipIf(Object.values(servers).some((u) => u === undefined))(
       });
     });
 
-    test('[6.4.2] with .singleServer(...) the error names the driver that needs one server', async () => {
+    test('[cache-t134] with .singleServer(...) the error names the driver that needs one server', async () => {
       const live = CacheRedis.create('single-open-driver')
         .configure({ url: servers.proxy ?? '' })
         .singleServer(user)

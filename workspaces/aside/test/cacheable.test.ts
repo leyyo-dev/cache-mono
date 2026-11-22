@@ -94,8 +94,8 @@ class PriceService {
   }
 }
 
-describe('[3.1] @Cacheable', () => {
-  test('[3.1.1] a call is answered by the method once, then from the cache; a missing value too', async () => {
+describe('@Cacheable', () => {
+  test('[cache-t38] a call is answered by the method once, then from the cache; a missing value too', async () => {
     await open();
     const service = new RateService();
     assert.equal(await service.rate('USD-TRY'), 34);
@@ -105,7 +105,7 @@ describe('[3.1] @Cacheable', () => {
     assert.deepEqual(service.calls, ['USD-TRY', 'EUR-TRY']);
   });
 
-  test('[3.1.2] calls of one key at the same time run the method once', async () => {
+  test('[cache-t39] calls of one key at the same time run the method once', async () => {
     await open();
     const service = new RateService();
     const answers = await Promise.all([service.rate('USD-TRY'), service.rate('USD-TRY')]);
@@ -113,7 +113,7 @@ describe('[3.1] @Cacheable', () => {
     assert.deepEqual(service.calls, ['USD-TRY']);
   });
 
-  test('[3.1.3] @CacheEvict drops the key after the method, so the next call loads again', async () => {
+  test('[cache-t40] @CacheEvict drops the key after the method, so the next call loads again', async () => {
     await open();
     const service = new RateService();
     await service.rate('USD-TRY');
@@ -122,7 +122,7 @@ describe('[3.1] @Cacheable', () => {
     assert.deepEqual(service.calls, ['USD-TRY', 'USD-TRY']);
   });
 
-  test('[3.1.4] key makes the key of other arguments; without it they are a developer error', async () => {
+  test('[cache-t41] key makes the key of other arguments; without it they are a developer error', async () => {
     await open();
     const service = new RateService();
     await service.pair('USD', 'TRY');
@@ -134,7 +134,7 @@ describe('[3.1] @Cacheable', () => {
     );
   });
 
-  test('[3.1.5] a method that returns no promise is a developer error', async () => {
+  test('[cache-t42] a method that returns no promise is a developer error', async () => {
     await open();
     const service = new RateService();
     assert.equal(
@@ -146,8 +146,8 @@ describe('[3.1] @Cacheable', () => {
   });
 });
 
-describe('[3.2] keys from the call context', () => {
-  test('[3.2.1] callers of two tenants never share a value; a call without a tenant has its own', async () => {
+describe('keys from the call context', () => {
+  test('[cache-t43] callers of two tenants never share a value; a call without a tenant has its own', async () => {
     await open();
     const service = new PriceService();
     assert.equal(await asTenant('acme', () => service.price('sku-1')), 'acme-sku-1');
@@ -157,7 +157,7 @@ describe('[3.2] keys from the call context', () => {
     assert.deepEqual(service.calls, ['acme:sku-1', 'globex:sku-1', 'undefined:sku-1']);
   });
 
-  test("[3.2.2] @CacheEvict drops the entry of the caller's tenant only", async () => {
+  test("[cache-t44] @CacheEvict drops the entry of the caller's tenant only", async () => {
     await open();
     const service = new PriceService();
     await asTenant('acme', () => service.price('sku-1'));
@@ -168,7 +168,7 @@ describe('[3.2] keys from the call context', () => {
     assert.deepEqual(service.calls, ['acme:sku-1', 'globex:sku-1', 'set:sku-1', 'acme:sku-1']);
   });
 
-  test('[3.2.3] a field marked pii goes into the key as a hash, never as it is', async () => {
+  test('[cache-t45] a field marked pii goes into the key as a hash, never as it is', async () => {
     const memory = await open();
     const service = new PriceService();
     await asTenant('acme', () => service.profile('u-1'), 'ada@example.com');

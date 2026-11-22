@@ -10,9 +10,9 @@ const servers = { single: env['url'], cluster: env['clusterUrl'], proxy: env['pr
 // A connection set up as one server finds out at open what its server really is, without hanging
 // on a proxy; against the local my-redis, my-redis-cluster and my-twemproxy when their URLs are set.
 describe.skipIf(Object.values(servers).some((u) => u === undefined))(
-  '[7.1] the server of a connection set up as one server',
+  'the server of a connection set up as one server',
   () => {
-    test('[7.1.1] a single server opens; a cluster node and a proxy are developer errors', async () => {
+    test('[cache-t105] a single server opens; a cluster node and a proxy are developer errors', async () => {
       const ends: Record<string, string> = {};
       for (const [kind, url] of Object.entries(servers)) {
         const live = CacheIoredis.create(`topology-${kind}`)

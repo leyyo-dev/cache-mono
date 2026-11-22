@@ -70,8 +70,8 @@ afterEach(async () => {
   config.$testReset();
 });
 
-describe('[5.1] command timeout', () => {
-  test('[5.1.1] CACHE_MEMCACHED_COMMAND_TIMEOUT_MS is 2000 by default and read from the config', () => {
+describe('command timeout', () => {
+  test('[cache-t119] CACHE_MEMCACHED_COMMAND_TIMEOUT_MS is 2000 by default and read from the config', () => {
     config.load({ sources: [testTool.source({ CACHE_MEMCACHED_SERVER: '127.0.0.1:1' })] });
     assert.equal(config.get(CacheMemcachedConfig).commandTimeoutMs, 2000);
     config.$testReset();
@@ -86,7 +86,7 @@ describe('[5.1] command timeout', () => {
     assert.equal(config.get(CacheMemcachedConfig).commandTimeoutMs, 150);
   });
 
-  test('[5.1.2] a command on a lost server fails in time with CacheTimeoutError, not unavailable', async () => {
+  test('[cache-t120] a command on a lost server fails in time with CacheTimeoutError, not unavailable', async () => {
     const server = await serverOf();
     const memcached = CacheMemcached.create('lost')
       .configure({ server: server.address, prefix: 't', commandTimeoutMs: 200 })

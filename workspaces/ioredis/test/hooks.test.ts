@@ -44,8 +44,8 @@ afterEach(() => {
   cache.$testReset();
 });
 
-describe('[4.1] hooks', () => {
-  test('[4.1.1] the URL of the config, a secret, arrives as a digest, never in clear', async () => {
+describe('hooks', () => {
+  test('[cache-t85] the URL of the config, a secret, arrives as a digest, never in clear', async () => {
     const got: SourceOpened[] = [];
     cache.hook({ opened: (e) => void got.push(e) }, { digestKey: KEY });
     const item = OfflineIoredis.create().configure({ url: URL, prefix: 'app' }).attach();

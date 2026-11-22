@@ -7,7 +7,7 @@ import { CacheIoredis } from '@leyyo/cache-ioredis';
 // skipped otherwise.
 const url = testTool.envOf('CACHE_IOREDIS')['proxyUrl'];
 
-describe.skipIf(url === undefined)('[5] ioredis proxy', () => {
+describe.skipIf(url === undefined)('ioredis proxy', () => {
   cacheSuite(5, (prefix) =>
     CacheIoredis.create(prefix)
       .configure({ url: url ?? '', prefix })

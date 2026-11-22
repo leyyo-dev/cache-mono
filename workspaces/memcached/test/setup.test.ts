@@ -10,8 +10,8 @@ afterEach(() => {
   config.$testReset();
 });
 
-describe('[3.1] setup without a server', () => {
-  test('[3.1.1] the client does not exist before connecting', () => {
+describe('setup without a server', () => {
+  test('[cache-t113] the client does not exist before connecting', () => {
     const mc = CacheMemcached.create('early')
       .configure({ server: '127.0.0.1:1', prefix: 't' })
       .attach();
@@ -19,20 +19,20 @@ describe('[3.1] setup without a server', () => {
     assert.throws(() => mc.native, DeveloperError);
   });
 
-  test('[3.1.2] connecting with its config but without CACHE_MEMCACHED_SERVER is a config error', async () => {
+  test('[cache-t114] connecting with its config but without CACHE_MEMCACHED_SERVER is a config error', async () => {
     config.load({ sources: [testTool.source()] });
     const mc = CacheMemcached.create().configure(CACHE_MEMCACHED_CONFIG).attach();
     await assert.rejects(mc.connect(), ConfigLoadError);
   });
 
-  test('[3.1.3] closing a connection that never opened does nothing', async () => {
+  test('[cache-t115] closing a connection that never opened does nothing', async () => {
     const mc = CacheMemcached.create('idle')
       .configure({ server: '127.0.0.1:1', prefix: 't' })
       .attach();
     await assert.doesNotReject(mc.close());
   });
 
-  test('[3.1.4] a server that does not answer fails the connect and leaves no client', async () => {
+  test('[cache-t116] a server that does not answer fails the connect and leaves no client', async () => {
     const mc = CacheMemcached.create('down')
       .configure({ server: '127.0.0.1:1', prefix: 't' })
       .native({ connectTimeout: 500, cmdTimeout: 500 })
@@ -42,7 +42,7 @@ describe('[3.1] setup without a server', () => {
   });
 });
 
-describe('[3.2] errors of the server', () => {
+describe('errors of the server', () => {
   let made = 0;
   /** The class the driver gives an error of memcache-client. */
   const classOf = (e: unknown): unknown => {
@@ -56,7 +56,7 @@ describe('[3.2] errors of the server', () => {
   const reply = (...cmdTokens: string[]): Error =>
     Object.assign(new Error(cmdTokens.join(' ')), { cmdTokens });
 
-  test('[3.2.1] a SERVER_ERROR of a limit is CacheQuotaError, another reply CacheServerError', () => {
+  test('[cache-t117] a SERVER_ERROR of a limit is CacheQuotaError, another reply CacheServerError', () => {
     assert.equal(classOf(reply('SERVER_ERROR', 'out', 'of', 'memory')), CacheQuotaError);
     assert.equal(
       classOf(reply('SERVER_ERROR', 'object', 'too', 'large', 'for', 'cache')),
@@ -66,7 +66,7 @@ describe('[3.2] errors of the server', () => {
     assert.equal(classOf(reply('ERROR')), CacheServerError);
   });
 
-  test('[3.2.2] a socket that failed or closed is left to unavailable', () => {
+  test('[cache-t118] a socket that failed or closed is left to unavailable', () => {
     assert.equal(classOf(new Error('socket close')), undefined);
     assert.equal(
       classOf(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' })),

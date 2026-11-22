@@ -7,7 +7,7 @@ import { CacheRedis } from '@leyyo/cache-redis';
 // skipped otherwise.
 const url = testTool.envOf('CACHE_REDIS')['clusterUrl'];
 
-describe.skipIf(url === undefined)('[5] redis cluster', () => {
+describe.skipIf(url === undefined)('redis cluster', () => {
   cacheSuite(5, (prefix) =>
     CacheRedis.create(prefix)
       .configure({ url: url ?? '', prefix })

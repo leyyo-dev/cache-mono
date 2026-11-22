@@ -27,8 +27,8 @@ afterEach(async () => {
   config.$testReset();
 });
 
-describe('[7.1] command timeout', () => {
-  test('[7.1.1] CACHE_REDIS_COMMAND_TIMEOUT_MS is 2000 by default and read from the config', () => {
+describe('command timeout', () => {
+  test('[cache-t135] CACHE_REDIS_COMMAND_TIMEOUT_MS is 2000 by default and read from the config', () => {
     config.load({ sources: [testTool.source({ CACHE_REDIS_URL: 'redis://127.0.0.1:1' })] });
     assert.equal(config.get(CacheRedisConfig).commandTimeoutMs, 2000);
     config.$testReset();
@@ -43,7 +43,7 @@ describe('[7.1] command timeout', () => {
     assert.equal(config.get(CacheRedisConfig).commandTimeoutMs, 150);
   });
 
-  test('[7.1.2] a wrong CACHE_REDIS_COMMAND_TIMEOUT_MS is a config error', async () => {
+  test('[cache-t136] a wrong CACHE_REDIS_COMMAND_TIMEOUT_MS is a config error', async () => {
     config.load({
       sources: [
         testTool.source({ CACHE_REDIS_URL: 'redis://x', CACHE_REDIS_COMMAND_TIMEOUT_MS: 'soon' }),
@@ -53,7 +53,7 @@ describe('[7.1] command timeout', () => {
     await assert.rejects(redis.connect(), ConfigLoadError);
   });
 
-  test('[7.1.3] a command on a lost server fails in time with CacheTimeoutError, not unavailable', async () => {
+  test('[cache-t137] a command on a lost server fails in time with CacheTimeoutError, not unavailable', async () => {
     const server = await serverOf();
     const redis = CacheRedis.create('lost')
       .configure({ url: server.url, prefix: 't', commandTimeoutMs: 200 })
@@ -68,7 +68,7 @@ describe('[7.1] command timeout', () => {
     assert.ok(Date.now() - startedAt < 1500);
   });
 
-  test('[7.1.4] the ping of a lost server is bounded too', async () => {
+  test('[cache-t138] the ping of a lost server is bounded too', async () => {
     const server = await serverOf();
     const redis = CacheRedis.create('ping')
       .configure({ url: server.url, prefix: 't', commandTimeoutMs: 200 })
@@ -78,7 +78,7 @@ describe('[7.1] command timeout', () => {
     await assert.rejects(redis.ping(), CacheTimeoutError);
   });
 
-  test('[7.1.5] after a timeout the connection is replaced and the next command is answered', async () => {
+  test('[cache-t139] after a timeout the connection is replaced and the next command is answered', async () => {
     const server = await serverOf();
     const redis = CacheRedis.create('replaced')
       .configure({ url: server.url, prefix: 't', commandTimeoutMs: 200 })
@@ -104,7 +104,7 @@ describe('[7.1] command timeout', () => {
     });
   });
 
-  test('[7.1.6] opening on a server that never answers fails in time', async () => {
+  test('[cache-t140] opening on a server that never answers fails in time', async () => {
     const server = await serverOf({ silent: true });
     const redis = CacheRedis.create('silent')
       .configure({ url: server.url, prefix: 't', commandTimeoutMs: 200 })
@@ -115,7 +115,7 @@ describe('[7.1] command timeout', () => {
     assert.ok(Date.now() - startedAt < 1500);
   });
 
-  test('[7.1.7] 0 turns the timeout off', async () => {
+  test('[cache-t141] 0 turns the timeout off', async () => {
     const server = await serverOf();
     const redis = CacheRedis.create('off')
       .configure({ url: server.url, prefix: 't', commandTimeoutMs: 0 })
@@ -139,8 +139,8 @@ describe('[7.1] command timeout', () => {
   });
 });
 
-describe('[7.2] bounded close', () => {
-  test('[7.2.1] without a command timeout, a close on a lost server still ends: the client is destroyed', async () => {
+describe('bounded close', () => {
+  test('[cache-t142] without a command timeout, a close on a lost server still ends: the client is destroyed', async () => {
     const server = await serverOf();
     const redis = CacheRedis.create('close-off')
       .configure({ url: server.url, prefix: 't', commandTimeoutMs: 0 })
@@ -156,7 +156,7 @@ describe('[7.2] bounded close', () => {
     assert.equal(await pending, 'failed');
   });
 
-  test('[7.2.2] a CACHE_REDIS_COMMAND_TIMEOUT_MS out of range is refused at the open', async () => {
+  test('[cache-t143] a CACHE_REDIS_COMMAND_TIMEOUT_MS out of range is refused at the open', async () => {
     config.load({
       sources: [
         testTool.source({
@@ -173,8 +173,8 @@ describe('[7.2] bounded close', () => {
   });
 });
 
-describe('[7.3] the replaced client', () => {
-  test('[7.3.1] the client replaced after a timeout is destroyed, never left draining on the lost socket', async () => {
+describe('the replaced client', () => {
+  test('[cache-t144] the client replaced after a timeout is destroyed, never left draining on the lost socket', async () => {
     const server = await serverOf();
     const redis = CacheRedis.create('old-client')
       .configure({ url: server.url, prefix: 't', commandTimeoutMs: 200 })

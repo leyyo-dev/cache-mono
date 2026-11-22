@@ -13,7 +13,7 @@ const isSet = testTool.envOf('CACHE_IOREDIS')['url'] !== undefined;
 /** The options of the connection: its config, read from the environment, with the prefix. */
 const optionsOf = (prefix: string) => ({ url: config.get(CacheIoredisConfig).url, prefix });
 
-describe.skipIf(!isSet)('[2] ioredis', () => {
+describe.skipIf(!isSet)('ioredis', () => {
   beforeAll(() => {
     config.load({ sources: [envSource()] });
   });
@@ -21,7 +21,7 @@ describe.skipIf(!isSet)('[2] ioredis', () => {
   cacheSuite(2, (prefix) => CacheIoredis.create(prefix).configure(optionsOf(prefix)).attach());
 });
 
-describe.skipIf(!isSet)('[9.1] error replies', () => {
+describe.skipIf(!isSet)('error replies', () => {
   beforeAll(() => {
     config.load({ sources: [envSource()] });
   });
@@ -31,7 +31,7 @@ describe.skipIf(!isSet)('[9.1] error replies', () => {
     cache.$testReset();
   });
 
-  test('[9.1.1] a reply of the server (WRONGTYPE) is CacheServerError and leaves the connection up', async () => {
+  test('[cache-t86] a reply of the server (WRONGTYPE) is CacheServerError and leaves the connection up', async () => {
     const prefix = `err-${String(process.pid)}-${String(Date.now())}`;
     const conn = CacheIoredis.create('replies').configure(optionsOf(prefix)).optional().attach();
     await connections.open({

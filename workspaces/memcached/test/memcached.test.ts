@@ -13,7 +13,7 @@ const isSet = testTool.envOf('CACHE_MEMCACHED')['server'] !== undefined;
 /** The options of the connection: its config, read from the environment, with the prefix. */
 const optionsOf = (prefix: string) => ({ server: config.get(CacheMemcachedConfig).server, prefix });
 
-describe.skipIf(!isSet)('[2] memcached', () => {
+describe.skipIf(!isSet)('memcached', () => {
   beforeAll(() => {
     config.load({ sources: [envSource()] });
   });
@@ -21,7 +21,7 @@ describe.skipIf(!isSet)('[2] memcached', () => {
   cacheSuite(2, (prefix) => CacheMemcached.create(prefix).configure(optionsOf(prefix)).attach());
 });
 
-describe.skipIf(!isSet)('[4.1] memcached only', () => {
+describe.skipIf(!isSet)('memcached only', () => {
   beforeAll(() => {
     config.load({ sources: [envSource()] });
   });
@@ -38,41 +38,41 @@ describe.skipIf(!isSet)('[4.1] memcached only', () => {
     await mc.close();
   });
 
-  test('[4.1.1] refuses a key Memcached would not take', async () => {
+  test('[cache-t106] refuses a key Memcached would not take', async () => {
     await assert.rejects(mc.get('with space'), DeveloperError);
     await assert.rejects(mc.get('x'.repeat(250)), DeveloperError);
   });
 
-  test('[4.1.2] a TTL above 30 days is sent as a Unix time and keeps the value', async () => {
+  test('[cache-t107] a TTL above 30 days is sent as a Unix time and keeps the value', async () => {
     await mc.set('long', 'v', 40 * 24 * 60 * 60);
     assert.equal(await mc.get('long'), 'v');
   });
 
-  test('[4.1.3] text another client wrote reads as missing', async () => {
+  test('[cache-t108] text another client wrote reads as missing', async () => {
     await mc.native.set(`${prefix}:foreign`, 'plain', { lifetime: 60 });
     assert.equal(await mc.get('foreign'), undefined);
     testMatch.same(await mc.members('foreign'), []);
   });
 
-  test('[4.1.4] concurrent revision-guarded writes keep the highest revision', async () => {
+  test('[cache-t109] concurrent revision-guarded writes keep the highest revision', async () => {
     const revisions = [3, 7, 1, 5, 6, 2, 4];
     await Promise.all(revisions.map((r) => mc.setIfNewer('race', `v${String(r)}`, r, 60)));
     assert.equal(await mc.get('race'), 'v7');
   });
 
-  test('[4.1.5] concurrent additions to a set keep every member', async () => {
+  test('[cache-t110] concurrent additions to a set keep every member', async () => {
     const members = ['a', 'b', 'c', 'd', 'e', 'f'];
     await Promise.all(members.map((m) => mc.addToSet('race-set', [m], 60)));
     testMatch.same((await mc.members('race-set')).sort(), members);
   });
 
-  test('[4.1.6] a set whose stored text is not JSON reads as missing, not as an error', async () => {
+  test('[cache-t111] a set whose stored text is not JSON reads as missing, not as an error', async () => {
     await mc.native.set(`${prefix}:broken-set`, '*["a",', { lifetime: 60 });
     testMatch.same(await mc.members('broken-set'), []);
     assert.equal(await mc.get('broken-set'), undefined);
   });
 
-  test('[4.1.7] a value larger than the server takes is CacheQuotaError; the connection keeps working', async () => {
+  test('[cache-t112] a value larger than the server takes is CacheQuotaError; the connection keeps working', async () => {
     // Memcached takes items of 1 MiB by default.
     await assert.rejects(mc.set('huge', 'x'.repeat(2 * 1024 * 1024), 60), CacheQuotaError);
     await mc.set('after-huge', 'ok', 60);

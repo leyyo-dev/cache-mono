@@ -13,8 +13,8 @@ afterEach(async () => {
   await testResets.$testRun();
 });
 
-describe('[6.1] health checks', () => {
-  test('[6.1.4] the users of a cache show in its health check', async () => {
+describe('health checks', () => {
+  test('[cache-t69] the users of a cache show in its health check', async () => {
     config.load({ sources: [testTool.source()] });
     const infra = testTool.infra();
     CacheMemory.create('orders').configure({}).attach();

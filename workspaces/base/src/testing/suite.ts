@@ -20,7 +20,7 @@ const wait = (ms: number): Promise<void> =>
  * `cacheSuite(1, (prefix) => CacheRedis.create(prefix).configure({ url, prefix }).attach())`.
  * The suite connects and closes the connection itself.
  */
-export function cacheSuite(file: number, create: CacheSuiteFactory): void {
+export function cacheSuite(_file: number, create: CacheSuiteFactory): void {
   const prefix = `suite-${String(process.pid)}-${String(Date.now())}`;
   let cache: CacheBase;
 
@@ -33,14 +33,14 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
     await cache.close();
   });
 
-  describe(`[${String(file)}.1] values`, () => {
-    test(`[${String(file)}.1.1] writes and reads a value`, async () => {
+  describe(`values`, () => {
+    test(`[cache-t46] writes and reads a value`, async () => {
       await cache.set('a', 'one', 60);
       assert.equal(await cache.get('a'), 'one');
       assert.equal(await cache.get('missing'), undefined);
     });
 
-    test(`[${String(file)}.1.2] reads many values in their order`, async () => {
+    test(`[cache-t47] reads many values in their order`, async () => {
       await cache.setMany(
         [
           ['m1', 'x'],
@@ -52,25 +52,25 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
       testMatch.same(await cache.getMany([]), []);
     });
 
-    test(`[${String(file)}.1.3] a value expires after its TTL`, async () => {
+    test(`[cache-t48] a value expires after its TTL`, async () => {
       await cache.set('short', 'v', 1);
       await wait(1100);
       assert.equal(await cache.get('short'), undefined);
     });
 
-    test(`[${String(file)}.1.4] deletes values and counts the existing ones`, async () => {
+    test(`[cache-t49] deletes values and counts the existing ones`, async () => {
       await cache.set('d1', 'v', 60);
       assert.equal(await cache.delete(['d1', 'd2']), 1);
       assert.equal(await cache.get('d1'), undefined);
     });
 
-    test(`[${String(file)}.1.5] keys carry the prefix of the connection`, () => {
+    test(`[cache-t50] keys carry the prefix of the connection`, () => {
       assert.equal(cache.prefix, prefix);
     });
   });
 
-  describe(`[${String(file)}.2] revisions`, () => {
-    test(`[${String(file)}.2.1] refuses a write older than the cached revision`, async () => {
+  describe(`revisions`, () => {
+    test(`[cache-t51] refuses a write older than the cached revision`, async () => {
       assert.equal(await cache.setIfNewer('r1', 'v2', 2, 60), true);
       assert.equal(await cache.setIfNewer('r1', 'v1', 1, 60), false);
       assert.equal(await cache.get('r1'), 'v2');
@@ -78,7 +78,7 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
       assert.equal(await cache.get('r1'), 'v2b');
     });
 
-    test(`[${String(file)}.2.2] a retired key refuses older writes and takes newer ones`, async () => {
+    test(`[cache-t52] a retired key refuses older writes and takes newer ones`, async () => {
       await cache.setIfNewer('r2', 'v1', 1, 60);
       await cache.retire('r2', 3, 60);
       assert.equal(await cache.get('r2'), undefined);
@@ -88,19 +88,19 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
       assert.equal(await cache.get('r2'), 'v3');
     });
 
-    test(`[${String(file)}.2.3] retiring never lowers the remembered revision`, async () => {
+    test(`[cache-t53] retiring never lowers the remembered revision`, async () => {
       await cache.retire('r3', 5, 60);
       await cache.retire('r3', 4, 60);
       assert.equal(await cache.setIfNewer('r3', 'v', 4, 60), false);
     });
 
-    test(`[${String(file)}.2.4] delete forgets the remembered revision`, async () => {
+    test(`[cache-t54] delete forgets the remembered revision`, async () => {
       await cache.retire('r4', 9, 60);
       await cache.delete(['r4']);
       assert.equal(await cache.setIfNewer('r4', 'v', 1, 60), true);
     });
 
-    test(`[${String(file)}.2.5] a revision in milliseconds keeps its digits; a plain read never shows it`, async () => {
+    test(`[cache-t55] a revision in milliseconds keeps its digits; a plain read never shows it`, async () => {
       const at = 1_731_234_567_890;
       assert.equal(await cache.setIfNewer('ms', 'one', at, 60), true);
       assert.equal(await cache.get('ms'), 'one');
@@ -114,15 +114,15 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
     });
   });
 
-  describe(`[${String(file)}.3] sets`, () => {
-    test(`[${String(file)}.3.1] adds members and reads them back`, async () => {
+  describe(`sets`, () => {
+    test(`[cache-t56] adds members and reads them back`, async () => {
       await cache.addToSet('s1', ['a', 'b'], 60);
       await cache.addToSet('s1', ['b', 'c'], 60);
       testMatch.same((await cache.members('s1')).sort(), ['a', 'b', 'c']);
       testMatch.same(await cache.members('s-missing'), []);
     });
 
-    test(`[${String(file)}.3.2] purge removes reference sets with the keys they hold, and keys`, async () => {
+    test(`[cache-t57] purge removes reference sets with the keys they hold, and keys`, async () => {
       await cache.setMany(
         [
           ['p:@:1', 'one'],
@@ -145,7 +145,7 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
       testMatch.same(await cache.members('p:$:2'), [`${prefix}:p:#code:B`]);
     });
 
-    test(`[${String(file)}.3.4] follow reads a link and the value of the full key it holds, and drops a link whose target is gone`, async () => {
+    test(`[cache-t58] follow reads a link and the value of the full key it holds, and drops a link whose target is gone`, async () => {
       await cache.setLinked(
         { target: 'r:@:8', value: 'eight', links: ['r:#code:Y', 'r:#mail:y'], ref: 'r:$:8' },
         60,
@@ -159,7 +159,7 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
       await cache.purge(['r:$:8'], []);
     });
 
-    test(`[${String(file)}.3.5] setLinked writes the links to the full key of the target and only the links to its reference`, async () => {
+    test(`[cache-t59] setLinked writes the links to the full key of the target and only the links to its reference`, async () => {
       await cache.set('w:@:9', 'nine', 60);
       await cache.setLinked({ target: 'w:@:9', links: ['w:#code:Z'], ref: 'w:$:9' }, 60);
       assert.equal(await cache.get('w:#code:Z'), `${prefix}:w:@:9`);
@@ -168,7 +168,7 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
       await cache.purge(['w:$:9'], ['w:@:9']);
       testMatch.same(await cache.getMany(['w:#code:Z', 'w:@:9']), [undefined, undefined]);
     });
-    test(`[${String(file)}.3.6] deleteByPrefix removes the keys under a prefix, when the keys can be listed`, async () => {
+    test(`[cache-t60] deleteByPrefix removes the keys under a prefix, when the keys can be listed`, async () => {
       await cache.setMany(
         [
           ['z*:@:{1}', 'one'],
@@ -197,7 +197,7 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
       await cache.delete(['zz:@:{3}']);
     });
 
-    test(`[${String(file)}.3.7] setLinked with a revision writes nothing over a higher one, a retired key too`, async () => {
+    test(`[cache-t61] setLinked with a revision writes nothing over a higher one, a retired key too`, async () => {
       const link = { target: 'v:@:7', links: ['v:#code:S'], ref: 'v:$:7' };
       assert.equal(await cache.setLinked({ ...link, value: 'old', revision: 10 }, 60), true);
       assert.equal(await cache.follow('v:#code:S'), 'old');
@@ -219,19 +219,19 @@ export function cacheSuite(file: number, create: CacheSuiteFactory): void {
     });
   });
 
-  describe(`[${String(file)}.4] checks and failures`, () => {
-    test(`[${String(file)}.4.1] refuses an invalid TTL, revision or key`, async () => {
+  describe(`checks and failures`, () => {
+    test(`[cache-t62] refuses an invalid TTL, revision or key`, async () => {
       await assert.rejects(cache.set('k', 'v', 0), DeveloperError);
       await assert.rejects(cache.set('k', 'v', 1.5), DeveloperError);
       await assert.rejects(cache.setIfNewer('k', 'v', -1, 60), DeveloperError);
       await assert.rejects(cache.get(''), DeveloperError);
     });
 
-    test(`[${String(file)}.4.2] answers a ping while connected`, async () => {
+    test(`[cache-t63] answers a ping while connected`, async () => {
       await assert.doesNotReject(cache.ping());
     });
 
-    test(`[${String(file)}.4.3] fails with CacheUnavailableError once closed`, async () => {
+    test(`[cache-t64] fails with CacheUnavailableError once closed`, async () => {
       await cache.close();
       assert.equal(cache.isConnected, false);
       await assert.rejects(cache.get('a'), CacheUnavailableError);

@@ -54,8 +54,8 @@ afterEach(() => {
   cache.$testReset();
 });
 
-describe('[2.1] reads', () => {
-  test('[2.1.1] a value is loaded once, a missing one too, and both come from the cache then', async () => {
+describe('reads', () => {
+  test('[cache-t20] a value is loaded once, a missing one too, and both come from the cache then', async () => {
     await open();
     const s = source();
     const products = new CacheAside<Product>({ name: 'product', load: s.load });
@@ -66,7 +66,7 @@ describe('[2.1] reads', () => {
     testMatch.same(s.loads, ['1', '9']);
   });
 
-  test('[2.1.2] reads of one id at the same time load it once and share a failure', async () => {
+  test('[cache-t21] reads of one id at the same time load it once and share a failure', async () => {
     await open();
     const s = source();
     const products = new CacheAside<Product>({ name: 'product', load: s.load });
@@ -92,7 +92,7 @@ describe('[2.1] reads', () => {
     assert.equal(calls, 2);
   });
 
-  test('[2.1.3] readMany asks the cache once and loads the rest in one call', async () => {
+  test('[cache-t22] readMany asks the cache once and loads the rest in one call', async () => {
     await open();
     const s = source();
     const products = new CacheAside<Product>({
@@ -114,7 +114,7 @@ describe('[2.1] reads', () => {
     testMatch.same(s.loads, ['1', '2,9']);
   });
 
-  test('[2.1.4] without a cache the source answers every read', async () => {
+  test('[cache-t23] without a cache the source answers every read', async () => {
     CacheMemory.create().configure({ prefix: 't' }).attach();
     const s = source();
     const products = new CacheAside<Product>({ name: 'product', load: s.load });
@@ -124,7 +124,7 @@ describe('[2.1] reads', () => {
     testMatch.same(s.loads, ['1', '1']);
   });
 
-  test('[2.1.5] a failing loadMany leaves no joined load unhandled', async () => {
+  test('[cache-t24] a failing loadMany leaves no joined load unhandled', async () => {
     await open();
     const unhandled: unknown[] = [];
     const onUnhandled = (e: unknown): void => {
@@ -158,7 +158,7 @@ describe('[2.1] reads', () => {
     }
   });
 
-  test('[2.1.6] a kept text that cannot be read is a miss, with a warning, and the load replaces it', async () => {
+  test('[cache-t25] a kept text that cannot be read is a miss, with a warning, and the load replaces it', async () => {
     const memory = await open();
     const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     onTestFinished(() => {
@@ -190,7 +190,7 @@ describe('[2.1] reads', () => {
     assert.equal(lines.split('a cached value cannot be read').length, 5);
   });
 
-  test('[2.1.7] a text that cannot be read next to a joined load that fails leaves no rejection unhandled', async () => {
+  test('[cache-t26] a text that cannot be read next to a joined load that fails leaves no rejection unhandled', async () => {
     const memory = await open();
     const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     onTestFinished(() => {
@@ -230,8 +230,8 @@ describe('[2.1] reads', () => {
   });
 });
 
-describe('[2.2] writes', () => {
-  test('[2.2.1] forget drops a value and an entry of not found alike', async () => {
+describe('writes', () => {
+  test('[cache-t27] forget drops a value and an entry of not found alike', async () => {
     await open();
     const s = source();
     const products = new CacheAside<Product>({ name: 'product', load: s.load });
@@ -243,7 +243,7 @@ describe('[2.2] writes', () => {
     testMatch.same(s.loads, ['1', '9', '1', '9']);
   });
 
-  test('[2.2.2] a forget during a load keeps the old value out, and later reads do not join that load', async () => {
+  test('[cache-t28] a forget during a load keeps the old value out, and later reads do not join that load', async () => {
     await open();
     let version = 1;
     const gates: (() => void)[] = [];
@@ -275,7 +275,7 @@ describe('[2.2] writes', () => {
     assert.equal((await next)?.version, 2);
   });
 
-  test('[2.2.3] values keep Date and bigint by default, and serialize / deserialize replace the codec', async () => {
+  test('[cache-t29] values keep Date and bigint by default, and serialize / deserialize replace the codec', async () => {
     const memory = await open();
     const at = new Date('2026-01-02T03:04:05.000Z');
     const rows = new CacheAside<{ at: Date; amount: bigint; list: Date[] }>({
@@ -305,8 +305,8 @@ describe('[2.2] writes', () => {
   });
 });
 
-describe('[2.3] links', () => {
-  test('[2.3.1] a secondary key leads to the id, keeps the value once, and has no entry of not found', async () => {
+describe('links', () => {
+  test('[cache-t30] a secondary key leads to the id, keeps the value once, and has no entry of not found', async () => {
     await open();
     const s = source();
     const products = new CacheAside<Product>({
@@ -325,7 +325,7 @@ describe('[2.3] links', () => {
     STORE.delete('3');
   });
 
-  test('[2.3.2] a wrong name, a TTL that is not whole seconds, links without idOf and an unknown link are developer errors', async () => {
+  test('[cache-t31] a wrong name, a TTL that is not whole seconds, links without idOf and an unknown link are developer errors', async () => {
     const s = source();
     assert.throws(() => new CacheAside({ name: 'Product', load: s.load }), DeveloperError);
     assert.throws(
@@ -345,7 +345,7 @@ describe('[2.3] links', () => {
     await assert.rejects(products.readBy('email', 'x@y'), DeveloperError);
   });
 
-  test('[2.3.3] after a change of the code, forget by id is enough: the old code leads nowhere', async () => {
+  test('[cache-t32] after a change of the code, forget by id is enough: the old code leads nowhere', async () => {
     await open();
     const s = source();
     const products = new CacheAside<Product>({
@@ -362,7 +362,7 @@ describe('[2.3] links', () => {
     STORE.set('2', { id: '2', code: 'DEF' });
   });
 
-  test('[2.3.4] the reference of an id keeps its links, and forget drops them with the value', async () => {
+  test('[cache-t33] the reference of an id keeps its links, and forget drops them with the value', async () => {
     const memory = await open();
     const s = source();
     const products = new CacheAside<Product>({
@@ -381,8 +381,8 @@ describe('[2.3] links', () => {
   });
 });
 
-describe('[2.4] a slow cache', () => {
-  test('[2.4.1] a read that runs out of its time is a miss: the source answers', async () => {
+describe('a slow cache', () => {
+  test('[cache-t34] a read that runs out of its time is a miss: the source answers', async () => {
     const memory = CacheMemory.create().configure({ prefix: 't', commandTimeoutMs: 50 }).attach();
     await memory.connect();
     const never = (): Promise<never> => new Promise<never>(() => undefined);
@@ -400,8 +400,8 @@ describe('[2.4] a slow cache', () => {
   });
 });
 
-describe('[2.5] loads by a secondary key', () => {
-  test('[2.5.1] a link loader that throws at once fails that read only; the next one loads again', async () => {
+describe('loads by a secondary key', () => {
+  test('[cache-t35] a link loader that throws at once fails that read only; the next one loads again', async () => {
     await open();
     let calls = 0;
     const products = new CacheAside<Product>({
@@ -427,7 +427,7 @@ describe('[2.5] loads by a secondary key', () => {
     assert.equal(calls, 2);
   });
 
-  test('[2.5.2] a forget during a link load keeps the old value out, and later reads do not join that load', async () => {
+  test('[cache-t36] a forget during a link load keeps the old value out, and later reads do not join that load', async () => {
     const memory = await open();
     let version = 1;
     const gates: (() => void)[] = [];
@@ -469,7 +469,7 @@ describe('[2.5] loads by a secondary key', () => {
     assert.equal((await next)?.version, 2);
   });
 
-  test('[2.5.3] a cache at a limit or refusing a command only costs a load; forget is skipped', async () => {
+  test('[cache-t37] a cache at a limit or refusing a command only costs a load; forget is skipped', async () => {
     const memory = await open();
     const failures = [
       new CacheQuotaError({ cache: 'main', op: 'get' }),
