@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cache-memcached",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "description": "The Memcached driver of the Leyyo cache: a named Memcached connection through memcache-client",
   "keywords": [
     "leyyo",
@@ -10,13 +10,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/cache-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/cache-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/cache-mono/issues"
+    "url": "https://github.com/leyyo-dev/cache-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/cache-mono.git",
+    "url": "git+https://github.com/leyyo-dev/cache-mono.git",
     "directory": "workspaces/memcached"
   },
   "license": "ISC",

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cache-aside",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "description": "Cache-aside over a Leyyo cache: reads through the cache with negative entries, one load per key at a time, and the invalidation of writes",
   "keywords": [
     "leyyo",
@@ -10,13 +10,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/cache-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/cache-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/cache-mono/issues"
+    "url": "https://github.com/leyyo-dev/cache-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/cache-mono.git",
+    "url": "git+https://github.com/leyyo-dev/cache-mono.git",
     "directory": "workspaces/aside"
   },
   "license": "ISC",
