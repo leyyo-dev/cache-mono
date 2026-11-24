@@ -306,7 +306,7 @@ describe('writes', () => {
 });
 
 describe('links', () => {
-  test('[cache-t30] a secondary key leads to the id, keeps the value once, and has no entry of not found', async () => {
+  test('[cache-t30] a secondary key leads to the id, keeps the value once, and an insert ends its entry of not found', async () => {
     await open();
     const s = source();
     const products = new CacheAside<Product>({
@@ -320,6 +320,8 @@ describe('links', () => {
     testMatch.same(await products.read('1'), { id: '1', code: 'ABC' });
     assert.equal(await products.readBy('code', 'XYZ'), undefined);
     STORE = new Map([...STORE, ['3', { id: '3', code: 'XYZ' }]]);
+    // The invalidation of the insert.
+    await products.forget(['3']);
     testMatch.same(await products.readBy('code', 'XYZ'), { id: '3', code: 'XYZ' });
     testMatch.same(s.loads, ['code=ABC', 'code=XYZ', 'code=XYZ']);
     STORE.delete('3');
@@ -378,6 +380,96 @@ describe('links', () => {
     assert.equal(await memory.get('product:#code:ABC'), undefined);
     assert.equal(await memory.get('product:@:{1}'), undefined);
     testMatch.same(await memory.members('product:$:{1}'), []);
+  });
+});
+
+describe('not found by a secondary key', () => {
+  test('[cache-t145] a key not found is kept for missingTtlSeconds, read at once by concurrent reads, and a failing load keeps nothing', async () => {
+    const memory = await open();
+    const s = source();
+    const products = new CacheAside<Product>({
+      name: 'product',
+      load: s.load,
+      idOf: (p) => p.id,
+      links: { code: { load: s.byCode, keyOf: (p) => p.code } },
+      missingTtlSeconds: 120,
+    });
+    const set = vi.spyOn(memory, 'set');
+    onTestFinished(() => {
+      set.mockRestore();
+    });
+    const both = await Promise.all([
+      products.readBy('code', 'NONE'),
+      products.readBy('code', 'NONE'),
+    ]);
+    testMatch.same(both, [undefined, undefined]);
+    assert.equal(await products.readBy('code', 'NONE'), undefined);
+    testMatch.same(s.loads, ['code=NONE']);
+    assert.match((await memory.get('product:!code:NONE')) ?? '', /^!\d+$/);
+    testMatch.same(
+      set.mock.calls.map(([key, , ttl]) => [key, ttl]),
+      [['product:!code:NONE', 120]],
+    );
+    // Another link loader that fails: nothing is kept, the next read asks again.
+    let calls = 0;
+    const failing = new CacheAside<Product>({
+      name: 'failing',
+      load: s.load,
+      idOf: (p) => p.id,
+      links: {
+        code: {
+          load: async () => {
+            calls++;
+            await Promise.resolve();
+            throw new DeveloperError('test.cache.aside.store-down');
+          },
+          keyOf: (p) => p.code,
+        },
+      },
+    });
+    await assert.rejects(failing.readBy('code', 'NONE'), DeveloperError);
+    assert.equal(await memory.get('failing:!code:NONE'), undefined);
+    await assert.rejects(failing.readBy('code', 'NONE'), DeveloperError);
+    assert.equal(calls, 2);
+  });
+
+  test('[cache-t146] a forget during a load of a key not found leaves its entry a miss, also for another pod', async () => {
+    await open();
+    const gates: (() => void)[] = [];
+    const store: { found?: Product } = {};
+    const loads: string[] = [];
+    const make = (): CacheAside<Product> =>
+      new CacheAside<Product>({
+        name: 'product',
+        load: () => Promise.resolve(undefined),
+        idOf: (p) => p.id,
+        links: {
+          code: {
+            load: async (code) => {
+              loads.push(code);
+              const seen = store.found;
+              await new Promise<void>((resolve) => gates.push(resolve));
+              return seen;
+            },
+            keyOf: (p) => p.code,
+          },
+        },
+      });
+    const podA = make();
+    const podB = make();
+    const old = podA.readBy('code', 'NEW');
+    await testTool.settle();
+    // The record is inserted while the load runs; another pod writes it and forgets its id.
+    store.found = { id: '7', code: 'NEW' };
+    await podB.forget(['7']);
+    gates[0]?.();
+    assert.equal(await old, undefined);
+    // The entry of not found the old load left is older than the forget: both pods load again.
+    const fresh = podB.readBy('code', 'NEW');
+    await testTool.settle();
+    gates[1]?.();
+    testMatch.same(await fresh, { id: '7', code: 'NEW' });
+    testMatch.same(loads, ['NEW', 'NEW']);
   });
 });
 

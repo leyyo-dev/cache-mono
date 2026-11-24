@@ -290,9 +290,16 @@ export class CacheAside<T> {
   /**
    * The value a secondary key leads to: through the cache's link to its id, or from the link's
    * loader, which keeps the link, the value and the reference of the id (`<name>:$:<id>`, its links), so
-   * `forget` by id drops the links too. A link has no entry of "not found": a record added a
-   * moment ago is found at once. A link whose value no longer has the key (a reference lost to
+   * `forget` by id drops the links too. A link whose value no longer has the key (a reference lost to
    * an unavailable cache) is dropped and loaded again.
+   *
+   * A key the loader answers "not found" for is kept as an entry of "not found"
+   * (`<name>:!<link>:<key>`, `missingTtlSeconds`) holding the time its load started, so the
+   * source is not asked again and again (`cas.1.1`). A key cannot tell which id it will lead to,
+   * so every `forget` (an insert among them) moves the mark of the cache-aside (`<name>:!`) to its
+   * time, and an entry of "not found" older than the mark is a miss: a record added a moment ago
+   * is found at once. A failing loader keeps nothing; reads of one key at the same time in the
+   * process call the loader once.
    * @throws {DeveloperError} `leyyo.cache.aside.unknown-link`.
    * @throws {Error} what the loader throws.
    */
@@ -311,6 +318,8 @@ export class CacheAside<T> {
       }
       // The value no longer has the key: the link is stale.
       await this._delete([linkKey]);
+    } else if (await this._isKnownMissing(connection, link, key)) {
+      return undefined;
     }
     const flight = `${link}\u0000${key}`;
     const running = this._linkFlights.get(flight);
@@ -336,6 +345,8 @@ export class CacheAside<T> {
             ref: this._refKey(found),
             revision,
           });
+        } else {
+          await this._keepMissing(connection, link, key, revision);
         }
         return value;
       })
@@ -357,7 +368,9 @@ export class CacheAside<T> {
    * revision, and every load writes with the time it started (`setIfNewer`), so a load that began
    * before the write can no longer put the old value back, also through a link (`readBy`); a read
    * after `forget` starts a load of its own instead of joining the one that runs. The loads by a
-   * secondary key are all left behind, since a key may lead to any id. A cache that fails (down,
+   * secondary key are all left behind, since a key may lead to any id, and with links every entry
+   * of "not found" of a link written before the call becomes a miss (the mark `<name>:!` moves to
+   * the time of the call), so an inserted record is found by its keys at once. A cache that fails (down,
    * slow, at a limit, refusing the command) is skipped (and logged): its entries end with their
    * TTL.
    */
@@ -378,6 +391,11 @@ export class CacheAside<T> {
       await Promise.all([
         // One atomic command on Redis: the references with their links.
         refs.length === 0 ? undefined : connection.purge(refs, []),
+        // Every entry of "not found" of a link written before now is a miss from now on: the
+        // written record may carry any key. The mark keeps the highest time, also across pods.
+        this._options.links === undefined
+          ? undefined
+          : connection.setIfNewer(this._markKey(), String(revision), revision, this._missingTtl),
         ...ids.map((id) =>
           connection.retire(this._key(id), revision, Math.max(this._ttl, this._missingTtl)),
         ),
@@ -391,6 +409,63 @@ export class CacheAside<T> {
         ids: ids.length,
       });
     }
+  }
+
+  /**
+   * Whether the cache holds an entry of "not found" for a key of a link, written after the last
+   * `forget` (the mark); an unavailable cache answers no, so the loader runs.
+   */
+  private async _isKnownMissing(
+    connection: CacheBase,
+    link: string,
+    key: string,
+  ): Promise<boolean> {
+    const [entry, mark] = await this._getMany(connection, [
+      this._missingLinkKey(link, key),
+      this._markKey(),
+    ]);
+    const written = this._revisionOf(entry);
+    if (written === undefined) {
+      return false;
+    }
+    return written >= (this._revisionOf(mark) ?? 0);
+  }
+
+  /**
+   * Keeps "not found" for a key of a link, with the time its load started; a load that a `forget`
+   * overtook writes too, but the mark makes its entry a miss. A failing cache is skipped.
+   */
+  private async _keepMissing(
+    connection: CacheBase,
+    link: string,
+    key: string,
+    revision: number,
+  ): Promise<void> {
+    await this._unlessDown(
+      () =>
+        connection.set(
+          this._missingLinkKey(link, key),
+          `${MISSING}${String(revision)}`,
+          this._missingTtl,
+        ),
+      undefined,
+    );
+  }
+
+  /**
+   * The time an entry of "not found" (`!<time>`) or the mark (`<time>`) holds; `undefined` for
+   * no text or a text of another form.
+   */
+  private _revisionOf(text: string | undefined): number | undefined {
+    if (text === undefined) {
+      return undefined;
+    }
+    const digits = text.startsWith(MISSING) ? text.slice(MISSING.length) : text;
+    if (!/^\d+$/.test(digits)) {
+      return undefined;
+    }
+    const revision = Number(digits);
+    return Number.isSafeInteger(revision) ? revision : undefined;
   }
 
   /** Follows a link; an unavailable cache answers nothing, so the loader runs. */
@@ -438,6 +513,22 @@ export class CacheAside<T> {
    */
   private _linkKey(link: string, key: string): string {
     return `${this.name}:#${link}:${encodeURIComponent(key)}`;
+  }
+
+  /**
+   * The key of the entry of "not found" of a link: `<name>:!<link>:<key>`, holding `!<time>`, the
+   * time its load started. `!` never comes from a link name or a key (encoded).
+   */
+  private _missingLinkKey(link: string, key: string): string {
+    return `${this.name}:!${link}:${encodeURIComponent(key)}`;
+  }
+
+  /**
+   * The key of the mark: `<name>:!`, the time of the last `forget`; an entry of "not found" of a
+   * link older than it is a miss.
+   */
+  private _markKey(): string {
+    return `${this.name}:!`;
   }
 
   /** The key of the reference of an id: `<name>:$:{<id>}`, the set of its links. */
