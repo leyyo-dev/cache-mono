@@ -80,8 +80,9 @@ await bikes.forget(['42']);
   began before the write never puts the old value back; a read after `forget` starts its own load
   instead of joining the one that runs. The same holds for a load by a secondary key (`readBy`):
   it writes with the time it started, and `forget` leaves every running `readBy` behind, so the
-  next one loads again. A cache that fails when `forget` runs is logged as a warning; its entries
-  end with their TTL.
+  next one loads again. With links, `forget` also moves the mark `bike:!` to the time of the call
+  (see below). A cache that fails when `forget` runs is logged as a warning; its entries end with
+  their TTL.
 - Two kinds of keys serve the links: a link (`bike:#code:ABC => <prefix>:bike:@:{42}`, the
   full key of the value, one per secondary key)
   and the reference of the id (`bike:$:{42} => [its links]`). `forget` by id reads the
@@ -91,9 +92,16 @@ await bikes.forget(['42']);
   load writes the value, its link and the reference together (`setLinked`; the reference holds
   the links only), and `forget`
   removes them (`purge`).
-- A link has no entry of "not found": a record added a moment ago, by another pod too, is found
-  by its code at once. A link whose value no longer has its key (its reference lost while the
-  cache was down) is dropped at the next read and loaded again.
+- A secondary key the loader answers "not found" for is kept as an entry of "not found" of the
+  link (`bike:!code:ABC => !<time>`, the time its load started) for `missingTtlSeconds`, so a
+  missing code never reaches the source again and again; reads of one key at the same time in the
+  process call the loader once, and a failing loader keeps nothing. A key cannot tell which id it
+  would lead to, so every `forget` of a cache-aside with links writes the mark `bike:!` with the
+  time of the call (the highest time wins, also across pods), and an entry of "not found" of a
+  link older than the mark is a miss: a record inserted a moment ago, by another pod too, is found
+  by its code at once, as long as the insert is followed by `forget` of its id.
+- A link whose value no longer has its key (its reference lost while the cache was down) is
+  dropped at the next read and loaded again.
 - An unavailable cache, a command that runs out of its time (`CacheTimeoutError`, 2 s by
   default, `commandTimeoutMs` of the connection), a limit of the server (`CacheQuotaError`), a
   refused command (`CacheServerError`) or a lost write race (`CacheConflictError`) only costs a

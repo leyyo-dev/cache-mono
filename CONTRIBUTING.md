@@ -33,9 +33,12 @@ standard TC39 decorators, `@leyyo/core` imported first.
 - A driver whose servers may stand in more than one way extends `CacheTopologySetup` (`.cluster()`,
   `.proxy()`) instead of `CacheSetup`. Options of `.native(...)` that Leyyo sets itself are
   reported with `warnOwned(native, keys)` of `CacheBase`, never with a log line of the driver.
-- Keys break `nam.11.1` on purpose: `<prefix>:<name>:@:{<id>}` (with `#` for a link and `$` for a
-  reference). The marks keep values, links and references apart, the id is encoded, and the
-  braces are a hash tag, so a value and its reference share a slot on a Redis Cluster.
+- Keys break `nam.11.1` on purpose: `<prefix>:<name>:@:{<id>}` for a value (and its entry of "not
+  found"), `<name>:#<link>:<key>` for a link, `<name>:$:{<id>}` for a reference,
+  `<name>:!<link>:<key>` for the entry of "not found" of a link and `<name>:!` for the mark of the
+  last `forget` of a cache-aside with links. The marks (`@`, `#`, `$`, `!`) keep them apart (a link
+  name or a key never holds one: the key is encoded), the id is encoded, and the braces are a hash
+  tag, so a value and its reference share a slot on a Redis Cluster.
 - Hooks (`docs/hooks.md` of leyyo/common-mono): `cache.hook(...)` adds to the `HookSet<CacheHook>`
   of `src/hooks.ts`. The base's `connect()` calls the driver's `open()` and sends `opened` through
   `sourceHookTool` the first time it is open; `close()` calls the driver's `shut()` and sends
