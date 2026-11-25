@@ -147,6 +147,8 @@ await snapshots.forget([`${org}:${user}`]); // this pod at once, the others when
   again.
 - A publish that fails is logged; the other pods keep their copies until their TTL.
 - `broadcast` needs `local` (a cache server is shared already), and links need a cache.
+- A cache-aside made for a while (a test, one per tenant) calls `close()` when it is done: it
+  stops hearing the topic and empties its local layer.
 
 ## On service methods: `@Cacheable` and `@CacheEvict`
 

@@ -227,6 +227,8 @@ export class CacheAside<T> {
   /** The local layer, least recently read first (a `Map` keeps the order of insertion). */
   private readonly _local = new Map<string, LocalEntry<T>>();
   private readonly _maxLocal: number;
+  /** Stops hearing the broadcast topic; set while it is heard. */
+  private _unneed: (() => void) | undefined;
 
   /**
    * Makes the cache-aside of one kind of value; the connection is looked up at each call, so it
@@ -277,7 +279,7 @@ export class CacheAside<T> {
     if (broadcast !== undefined) {
       // Every pod hears every forget; a message of another cache-aside or of another shape is
       // skipped.
-      hub.need('cache', broadcast.topic, (data) => {
+      this._unneed = hub.need('cache', broadcast.topic, (data) => {
         const forgotten = data as Partial<CacheAsideForgotten> | null;
         const ids = forgotten?.ids;
         if (
@@ -289,6 +291,17 @@ export class CacheAside<T> {
         }
       });
     }
+  }
+
+  /**
+   * Stops hearing the `broadcast` topic and empties the local layer; a cache-aside made for a
+   * while (a test, a tenant's own) calls it when it is done, so its listener does not stay for the
+   * life of the process. Reads after it still work, without the broadcast.
+   */
+  close(): void {
+    this._unneed?.();
+    this._unneed = undefined;
+    this._local.clear();
   }
 
   /**

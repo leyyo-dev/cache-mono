@@ -723,6 +723,12 @@ describe('local layer', () => {
     await deliver('catalog.product-forgotten', undefined, { name: 'other', ids: ['1'] });
     await products.read('1');
     testMatch.same(s.loads, ['1', '1', '1']);
+    // After close it hears nothing: a forget of another pod no longer drops its copy.
+    products.close();
+    await products.read('1');
+    await deliver('catalog.product-forgotten', undefined, { name: 'product', ids: ['1'] });
+    await products.read('1');
+    testMatch.same(s.loads, ['1', '1', '1', '1']);
   });
 
   test('[cache-t150] the layers are checked together when a cache-aside is made', () => {
