@@ -433,6 +433,56 @@ describe('not found by a secondary key', () => {
     assert.equal(calls, 2);
   });
 
+  test('[cache-t147] a load of a pod whose clock runs ahead cannot put the old value back over a forget, within clockSkewMs', async () => {
+    await open();
+    let now = 1_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    const run = async (clockSkewMs: number | undefined): Promise<number | undefined> => {
+      let version = 1;
+      const gates: (() => void)[] = [];
+      const name = `skew-${String(clockSkewMs ?? 'default')}`;
+      const make = (): CacheAside<{ version: number }> =>
+        new CacheAside<{ version: number }>({
+          name,
+          load: async () => {
+            const seen = version;
+            await new Promise<void>((resolve) => gates.push(resolve));
+            return { version: seen };
+          },
+          ...(clockSkewMs === undefined ? {} : { clockSkewMs }),
+        });
+      const podA = make();
+      const podB = make();
+      // Pod A's clock is 500 ms ahead; its load reads the old record.
+      now += 500;
+      const old = podA.read('1');
+      await testTool.settle();
+      now -= 500;
+      // Pod B writes the record and forgets it, by its own clock.
+      version = 2;
+      await podB.forget(['1']);
+      gates[0]?.();
+      assert.equal((await old)?.version, 1);
+      // What pod A's load left is what a later read of pod B finds.
+      now += 5_000;
+      const next = podB.read('1');
+      await testTool.settle();
+      gates[1]?.();
+      return (await next)?.version;
+    };
+    // Within the skew (1000 ms by default) the old value stays out.
+    assert.equal(await run(undefined), 2);
+    // The limit: with clocks further apart than clockSkewMs, the old value wins until its TTL.
+    assert.equal(await run(0), 1);
+    assert.throws(
+      () => new CacheAside({ name: 'bad', load: () => Promise.resolve(1), clockSkewMs: -1 }),
+      testMatch.error({ code: 'leyyo.cache.aside.invalid-clock-skew' }),
+    );
+  });
+
   test('[cache-t146] a forget during a load of a key not found leaves its entry a miss, also for another pod', async () => {
     await open();
     const gates: (() => void)[] = [];

@@ -37,6 +37,14 @@ export interface CacheAsideOptions<T> {
   /** How long "not found" stays; 300 (5 minutes) by default. */
   readonly missingTtlSeconds?: number;
   /**
+   * How far the clocks of two pods may be apart; 1000 by default. Revisions are the wall clock
+   * of each pod: `forget` retires with its time plus this much, so a load that started before it
+   * on a pod whose clock runs ahead by up to this much still cannot put the old value back. A
+   * load that starts within this time after a `forget` is answered but not kept. With clocks
+   * further apart than this, such a load wins over the `forget` until the TTL ends.
+   */
+  readonly clockSkewMs?: number;
+  /**
    * Turns a value into the text kept in the cache; tagged JSON by default, which keeps `Date` and
    * `bigint` (`cacheAsideCodec.serialize`). The text never starts with `!` (the mark of "not
    * found") or `\x01`.
@@ -112,6 +120,7 @@ export interface CacheAsideLink<T> {
 const MISSING = '!';
 const TTL_SECONDS = 600;
 const MISSING_TTL_SECONDS = 300;
+const CLOCK_SKEW_MS = 1000;
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 /**
@@ -162,6 +171,7 @@ export class CacheAside<T> {
   private readonly _options: CacheAsideOptions<T>;
   private readonly _ttl: number;
   private readonly _missingTtl: number;
+  private readonly _clockSkewMs: number;
   /** The loads running, by id: one per id at a time in the process. */
   private readonly _flights = new Map<string, Promise<T | undefined>>();
   /** The loads by a secondary key running, by link and key. */
@@ -210,6 +220,7 @@ export class CacheAside<T> {
       MISSING_TTL_SECONDS,
       'missingTtlSeconds',
     );
+    this._clockSkewMs = this._clockSkewOf(options.clockSkewMs);
   }
 
   /**
@@ -364,8 +375,8 @@ export class CacheAside<T> {
    * Forgets ids after a write of their source succeeded: an update, a delete, an insert or an
    * upsert alike (`cas.1.4`), since a value and its entry of "not found" share the key; the links
    * of each id go with it, through its reference. The next
-   * read takes the new state from the loader. A key is retired with the time of the call as its
-   * revision, and every load writes with the time it started (`setIfNewer`), so a load that began
+   * read takes the new state from the loader. A key is retired with the time of the call plus
+   * `clockSkewMs` as its revision, and every load writes with the time it started (`setIfNewer`), so a load that began
    * before the write can no longer put the old value back, also through a link (`readBy`); a read
    * after `forget` starts a load of its own instead of joining the one that runs. The loads by a
    * secondary key are all left behind, since a key may lead to any id, and with links every entry
@@ -383,8 +394,9 @@ export class CacheAside<T> {
     }
     // A running `readBy` may have read the old record; the next one loads again.
     this._linkFlights.clear();
-    // One more than now: a load that started in this millisecond may have read the old record.
-    const revision = Date.now() + 1;
+    // One more than now: a load that started in this millisecond may have read the old record;
+    // plus the clock skew: a load of a pod whose clock runs ahead started before it too.
+    const revision = Date.now() + 1 + this._clockSkewMs;
     const connection = cache.get(this._options.cache);
     const refs = this._options.links === undefined ? [] : ids.map((id) => this._refKey(id));
     try {
@@ -709,6 +721,28 @@ export class CacheAside<T> {
   /** Whether an error is a failure of the cache that cache-aside goes past (`CACHE_FAILURES`). */
   private _isCacheFailure(e: unknown): boolean {
     return CACHE_FAILURES.some((c) => e instanceof c);
+  }
+
+  /**
+   * @throws {DeveloperError} `leyyo.cache.aside.invalid-clock-skew` for a skew that is not a whole
+   * number of milliseconds from 0 up.
+   */
+  private _clockSkewOf(given: number | undefined): number {
+    if (given === undefined) {
+      return CLOCK_SKEW_MS;
+    }
+    if (!Number.isSafeInteger(given) || given < 0) {
+      throw new DeveloperError(
+        'leyyo.cache.aside.invalid-clock-skew',
+        'A clock skew is a whole number of milliseconds',
+        {
+          value: given,
+          hint: 'forget retires its keys this far ahead of its own clock, so a load of a pod whose clock runs ahead cannot put an old value back.',
+          fix: 'Give clockSkewMs as whole milliseconds, 0 or more: new CacheAside({ name, load, clockSkewMs: 1000 }), or leave it out for the default.',
+        },
+      );
+    }
+    return given;
   }
 
   private _ttlOf(given: number | undefined, fallback: number, option: string): number {

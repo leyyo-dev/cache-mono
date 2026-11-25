@@ -56,6 +56,7 @@ const bikes = new CacheAside<Bike>({
   links: { code: { load: (code) => bikeStore.findByCode(code), keyOf: (p) => p.code } },
   ttlSeconds: 600, // the default
   missingTtlSeconds: 300, // the default
+  clockSkewMs: 1000, // the default: how far the clocks of two pods may be apart
   cache: 'main', // the default connection
 });
 
@@ -83,6 +84,13 @@ await bikes.forget(['42']);
   next one loads again. With links, `forget` also moves the mark `bike:!` to the time of the call
   (see below). A cache that fails when `forget` runs is logged as a warning; its entries end with
   their TTL.
+- The times are the wall clock of each pod, so `forget` retires with its time plus `clockSkewMs`
+  (1000 by default): a load that began before it on a pod whose clock runs ahead by up to that
+  much still cannot put the old value back. The cost: a load that starts within `clockSkewMs`
+  after a `forget` is answered but not kept, so that key is loaded on every read for that long.
+  The limit: with clocks further apart than `clockSkewMs`, such a load wins over the `forget`, and
+  the old value stays until its TTL or the next `forget`. Keep the pods on NTP, and raise
+  `clockSkewMs` where their clocks drift more.
 - Two kinds of keys serve the links: a link (`bike:#code:ABC => <prefix>:bike:@:{42}`, the
   full key of the value, one per secondary key)
   and the reference of the id (`bike:$:{42} => [its links]`). `forget` by id reads the
@@ -146,6 +154,7 @@ class RateService {
 | -------------------------------------- | --------------------------------------------------------------------------- |
 | `leyyo.cache.aside.invalid-name`       | the name or a link name is not kebab-case                                   |
 | `leyyo.cache.aside.invalid-ttl`        | a TTL is not a whole number of seconds, 1 or more                           |
+| `leyyo.cache.aside.invalid-clock-skew` | `clockSkewMs` is not a whole number of milliseconds, 0 or more              |
 | `leyyo.cache.aside.no-id-of`           | links are given without `idOf`                                              |
 | `leyyo.cache.aside.unknown-link`       | `readBy` names a link not given                                             |
 | `leyyo.cache.aside.reserved-value`     | `serialize` returned a text starting with `!`                               |
