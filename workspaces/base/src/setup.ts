@@ -175,11 +175,10 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
           name: this._name,
           method: 'configure',
           hint: 'A connection is built from its settings: the options themselves or the config section read at bootstrap.',
-          fix: `Configure the "${this._name}" setup: .configure({ url, ... }) with the options or .configure(CACHE_REDIS_CONFIG) (the FQN of the driver's config).\nOr start with the static form: CacheRedis.named('${this._name}').configure(...).`,
+          fix: `Configure the "${this._name}" setup: .configure({ url, ... }) with the options or .configure(${setupChecks.configTokenOf(this._className)}) (the FQN of the driver's config).\nOr start with the static form: ${this._className}.named('${this._name}').configure(...).`,
         },
       );
     }
-    this._isUsed = true;
     const settings = sourceSettings.of(
       this._given.value,
       this._own,
@@ -190,15 +189,27 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
     if (this._hooks !== undefined) {
       built.$leyyo.setHooks(this._hooks);
     }
+    // Used only once built: a build that fails leaves the setup open, so the start reports
+    // the real error, not `leyyo.core.setup.attached`.
+    this._isUsed = true;
     return built;
   }
 
   private _assertOnce(value: unknown, method: string): void {
-    setupChecks.once(value, method, { area: 'cache', name: this._name, className: 'CacheRedis' });
+    setupChecks.once(value, method, {
+      area: 'cache',
+      name: this._name,
+      className: this._className,
+    });
+  }
+
+  /** The driver class this setup builds, for the examples of its errors (`CacheRedis` without a config). */
+  private get _className(): string {
+    return setupChecks.classOf(this._own, 'CacheRedis');
   }
 
   private _assertOpen(): void {
-    setupChecks.open(this._isUsed, { area: 'cache', name: this._name, className: 'CacheRedis' });
+    setupChecks.open(this._isUsed, { area: 'cache', name: this._name, className: this._className });
   }
 }
 
