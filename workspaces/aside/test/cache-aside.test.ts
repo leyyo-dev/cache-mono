@@ -1,7 +1,7 @@
 import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, hub } from '@leyyo/core';
 import { cache, CacheQuotaError, CacheServerError } from '@leyyo/cache';
 import { CacheMemory } from '@leyyo/cache/testing';
 import { CacheAside } from '@leyyo/cache-aside';
@@ -645,6 +645,111 @@ describe('loads by a secondary key', () => {
       spies.forEach((spy) => {
         spy.mockRestore();
       });
+    }
+  });
+});
+
+describe('local layer', () => {
+  test('[cache-t148] cache: false keeps values and "not found" in the process, at most maxEntries', async () => {
+    const s = source();
+    const products = new CacheAside<Product>({
+      name: 'product',
+      load: s.load,
+      cache: false,
+      local: { maxEntries: 2 },
+    });
+    testMatch.same(await products.read('1'), { id: '1', code: 'ABC' });
+    assert.equal(await products.read('9'), undefined);
+    testMatch.same(await products.read('1'), { id: '1', code: 'ABC' });
+    assert.equal(await products.read('9'), undefined);
+    testMatch.same(s.loads, ['1', '9']);
+    // A third id pushes out the least recently read one (1 was read before 9).
+    await products.read('2');
+    await products.read('1');
+    testMatch.same(s.loads, ['1', '9', '2', '1']);
+    // forget drops it, so the next read loads again.
+    await products.forget(['2']);
+    await products.read('2');
+    testMatch.same(s.loads, ['1', '9', '2', '1', '2']);
+    testMatch.same(
+      await products.readMany(['1', '2', '3']),
+      new Map([
+        ['1', { id: '1', code: 'ABC' }],
+        ['2', { id: '2', code: 'DEF' }],
+        ['3', undefined],
+      ]),
+    );
+  });
+
+  test('[cache-t149] broadcast: a forget is published, and every pod drops the ids it hears', async () => {
+    const heard: ((topic: string, key: string | undefined, data: unknown) => Promise<void>)[] = [];
+    hub.useTopics({
+      subscribe: (_topics, handler) => {
+        heard.push(handler);
+        return Promise.resolve(() => Promise.resolve());
+      },
+    });
+    onTestFinished(async () => {
+      await hub.stop();
+      hub.$testReset();
+    });
+    const published: unknown[] = [];
+    const s = source();
+    const products = new CacheAside<Product>({
+      name: 'product',
+      load: s.load,
+      cache: false,
+      local: { maxEntries: 10 },
+      broadcast: {
+        topic: 'catalog.product-forgotten',
+        publish: (topic, data) => {
+          published.push({ topic, data });
+          return Promise.resolve();
+        },
+      },
+    });
+    await hub.start();
+    await hub.whenSynced();
+    await products.read('1');
+    await products.forget(['1']);
+    testMatch.same(published, [
+      { topic: 'catalog.product-forgotten', data: { name: 'product', ids: ['1'] } },
+    ]);
+    await products.read('1');
+    // Another pod forgot it: the local copy goes, the next read loads.
+    const deliver = heard.at(-1);
+    assert.ok(deliver);
+    await deliver('catalog.product-forgotten', undefined, { name: 'product', ids: ['1'] });
+    await deliver('catalog.product-forgotten', undefined, { name: 'other', ids: ['1'] });
+    await products.read('1');
+    testMatch.same(s.loads, ['1', '1', '1']);
+  });
+
+  test('[cache-t150] the layers are checked together when a cache-aside is made', () => {
+    const s = source();
+    const keyOf = (work: () => unknown): string | undefined =>
+      (testTool.errorOf(work) as DeveloperError | undefined)?.message;
+    for (const [options, message] of [
+      [{ cache: false }, /needs its local layer/],
+      [{ local: { maxEntries: 0 } }, /whole number of entries/],
+      [
+        { broadcast: { topic: 'a.b-forgotten', publish: () => Promise.resolve() } },
+        /local layer needs/,
+      ],
+      [
+        {
+          cache: false,
+          local: { maxEntries: 5 },
+          idOf: (p: Product) => p.id,
+          links: { code: { load: s.byCode, keyOf: (p: Product) => p.code } },
+        },
+        /Links need a cache/,
+      ],
+    ] as const) {
+      assert.match(
+        keyOf(() => new CacheAside<Product>({ name: 'product', load: s.load, ...options })) ?? '',
+        message,
+      );
     }
   });
 });

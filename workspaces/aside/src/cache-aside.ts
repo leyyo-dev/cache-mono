@@ -1,4 +1,4 @@
-import { BaseError, DeveloperError, logger } from '@leyyo/core';
+import { BaseError, DeveloperError, hub, logger } from '@leyyo/core';
 import {
   cache,
   CacheConflictError,
@@ -30,8 +30,24 @@ export interface CacheAsideOptions<T> {
   readonly links?: Readonly<Record<string, CacheAsideLink<T>>>;
   /** The id of a value, for the links. */
   readonly idOf?: (value: T) => string;
-  /** The cache connection; `main` when left out. */
-  readonly cache?: string;
+  /**
+   * The cache connection; `main` when left out. `false` keeps the values only in the process
+   * (`local`), for an application without a cache server.
+   */
+  readonly cache?: string | false;
+  /**
+   * A layer in the process in front of the cache: at most `maxEntries` ids, values and "not found"
+   * alike, with the same TTLs; the least recently read leaves first. A read it answers reaches no
+   * cache server.
+   */
+  readonly local?: CacheAsideLocal;
+  /**
+   * Clears the ids of a `forget` on every pod of the service: `forget` publishes them on `topic`
+   * through `publish` (the broker of the application), and every pod hears the topic through the
+   * hub of `@leyyo/core` (`hub.need('cache', topic, ...)`, broadcast) and drops them from its local
+   * layer. Only with `local`: a cache server is shared already.
+   */
+  readonly broadcast?: CacheAsideBroadcast;
   /** How long a found value stays; 600 (10 minutes) by default (`cas.1.5`). */
   readonly ttlSeconds?: number;
   /** How long "not found" stays; 300 (5 minutes) by default. */
@@ -52,6 +68,38 @@ export interface CacheAsideOptions<T> {
   readonly serialize?: (value: T) => string;
   /** Turns the kept text back into a value; the reverse of `serialize`. */
   readonly deserialize?: (text: string) => T;
+}
+
+/** The layer of a cache-aside in the process. */
+export interface CacheAsideLocal {
+  /** At most this many ids are kept; the least recently read leaves first. */
+  readonly maxEntries: number;
+}
+
+/** What a `forget` publishes, so every pod drops the ids from its local layer. */
+export interface CacheAsideForgotten {
+  /** The name of the cache-aside. */
+  readonly name: string;
+  /** The ids forgotten. */
+  readonly ids: readonly string[];
+}
+
+/** How a cache-aside tells the other pods of a `forget`. */
+export interface CacheAsideBroadcast {
+  /**
+   * The topic of its `forget`s (`iam.snapshot-forgotten`, `nam.9.1`); every pod of the service
+   * hears it through the hub, which the application connects to its broker
+   * (`hub.useTopics(brokerHubTopics(broker))`).
+   */
+  readonly topic: string;
+  /** Publishes on the topic: `(topic, data) => brokers.get().publish(topic, { data })`. */
+  readonly publish: (topic: string, data: CacheAsideForgotten) => Promise<void>;
+}
+
+/** An entry of the local layer: a value or "not found" (`undefined`), until `expiresAt`. */
+interface LocalEntry<T> {
+  readonly value: T | undefined;
+  readonly expiresAt: number;
 }
 
 /** The tag of a `Date` in the default codec: `{ "$leyyo:date": "<ISO time>" }`. */
@@ -176,6 +224,9 @@ export class CacheAside<T> {
   private readonly _flights = new Map<string, Promise<T | undefined>>();
   /** The loads by a secondary key running, by link and key. */
   private readonly _linkFlights = new Map<string, Promise<T | undefined>>();
+  /** The local layer, least recently read first (a `Map` keeps the order of insertion). */
+  private readonly _local = new Map<string, LocalEntry<T>>();
+  private readonly _maxLocal: number;
 
   /**
    * Makes the cache-aside of one kind of value; the connection is looked up at each call, so it
@@ -212,6 +263,7 @@ export class CacheAside<T> {
         fix: `Tell how to find the id: new CacheAside({ name: '${options.name}', load, idOf: (v) => v.id, links }).`,
       });
     }
+    this._maxLocal = this._checkLayers(options);
     this.name = options.name;
     this._options = options;
     this._ttl = this._ttlOf(options.ttlSeconds, TTL_SECONDS, 'ttlSeconds');
@@ -221,6 +273,22 @@ export class CacheAside<T> {
       'missingTtlSeconds',
     );
     this._clockSkewMs = this._clockSkewOf(options.clockSkewMs);
+    const broadcast = options.broadcast;
+    if (broadcast !== undefined) {
+      // Every pod hears every forget; a message of another cache-aside or of another shape is
+      // skipped.
+      hub.need('cache', broadcast.topic, (data) => {
+        const forgotten = data as Partial<CacheAsideForgotten> | null;
+        const ids = forgotten?.ids;
+        if (
+          forgotten?.name === this.name &&
+          Array.isArray(ids) &&
+          ids.every((id) => typeof id === 'string')
+        ) {
+          this._forgetLocal(ids);
+        }
+      });
+    }
   }
 
   /**
@@ -229,11 +297,16 @@ export class CacheAside<T> {
    * @throws {Error} what the loader throws.
    */
   async read(id: string, load?: () => Promise<T | undefined>): Promise<T | undefined> {
-    const connection = cache.get(this._options.cache);
+    const local = this._readLocal(id);
+    if (local !== undefined) {
+      return local.value;
+    }
+    const connection = this._connection();
     const key = this._key(id);
-    const cached = await this._get(connection, key);
+    const cached = connection === undefined ? undefined : await this._get(connection, key);
     const decoded = cached === undefined ? undefined : this._decode(key, cached);
     if (decoded !== undefined) {
+      this._keepLocal(id, decoded.value);
       return decoded.value;
     }
     return this._loadOne(connection, id, load);
@@ -245,13 +318,24 @@ export class CacheAside<T> {
    * @throws {Error} what the loader throws.
    */
   async readMany(ids: readonly string[]): Promise<Map<string, T | undefined>> {
-    const connection = cache.get(this._options.cache);
-    const unique = [...new Set(ids)];
+    const connection = this._connection();
     const result = new Map<string, T | undefined>();
-    const cached = await this._getMany(
-      connection,
-      unique.map((id) => this._key(id)),
-    );
+    const unique: string[] = [];
+    for (const id of new Set(ids)) {
+      const local = this._readLocal(id);
+      if (local === undefined) {
+        unique.push(id);
+      } else {
+        result.set(id, local.value);
+      }
+    }
+    const cached =
+      connection === undefined
+        ? unique.map(() => undefined)
+        : await this._getMany(
+            connection,
+            unique.map((id) => this._key(id)),
+          );
     const waiting: Promise<void>[] = [];
     const rest: string[] = [];
     unique.forEach((id, index) => {
@@ -260,6 +344,7 @@ export class CacheAside<T> {
       const decoded = value === undefined ? undefined : this._decode(this._key(id), value);
       const running = this._flights.get(id);
       if (decoded !== undefined) {
+        this._keepLocal(id, decoded.value);
         result.set(id, decoded.value);
       } else if (running !== undefined) {
         waiting.push(
@@ -316,7 +401,8 @@ export class CacheAside<T> {
    */
   async readBy(link: string, key: string): Promise<T | undefined> {
     const spec = this._linkOf(link);
-    const connection = cache.get(this._options.cache);
+    // Links need a cache (`leyyo.cache.aside.links-need-cache`), checked when it is made.
+    const connection = this._cacheOfLinks();
     const linkKey = this._linkKey(link, key);
     // The link holds the full key of the value: one command reads both on Redis.
     // A link whose value is gone is removed on the way.
@@ -389,15 +475,17 @@ export class CacheAside<T> {
     if (ids.length === 0) {
       return;
     }
-    for (const id of ids) {
-      this._flights.delete(id);
-    }
+    this._forgetLocal(ids);
     // A running `readBy` may have read the old record; the next one loads again.
     this._linkFlights.clear();
+    await this._announce(ids);
+    const connection = this._connection();
+    if (connection === undefined) {
+      return;
+    }
     // One more than now: a load that started in this millisecond may have read the old record;
     // plus the clock skew: a load of a pod whose clock runs ahead started before it too.
     const revision = Date.now() + 1 + this._clockSkewMs;
-    const connection = cache.get(this._options.cache);
     const refs = this._options.links === undefined ? [] : ids.map((id) => this._refKey(id));
     try {
       await Promise.all([
@@ -506,7 +594,7 @@ export class CacheAside<T> {
     if (keys.length === 0) {
       return;
     }
-    await this._unlessDown(() => cache.get(this._options.cache).delete(keys), undefined);
+    await this._unlessDown(() => this._cacheOfLinks().delete(keys), undefined);
   }
 
   /**
@@ -609,7 +697,7 @@ export class CacheAside<T> {
 
   /** Loads one id, joining a load of it that runs already. */
   private _loadOne(
-    connection: CacheBase,
+    connection: CacheBase | undefined,
     id: string,
     load?: () => Promise<T | undefined>,
   ): Promise<T | undefined> {
@@ -618,9 +706,18 @@ export class CacheAside<T> {
       return running;
     }
     const revision = Date.now();
+    // Set right after the load starts; read only after it ended.
+    const self: { loading?: Promise<T | undefined> } = {};
     const loading: Promise<T | undefined> = (async (): Promise<T | undefined> => {
       const value = await (load === undefined ? this._options.load(id) : load());
-      await this._keep(connection, [[id, value]], revision);
+      // A `forget` during the load dropped this flight: the value may be old, the local layer
+      // does not keep it (the cache keeps it only if no forget retired the key).
+      if (this._flights.get(id) === self.loading) {
+        this._keepLocal(id, value);
+      }
+      if (connection !== undefined) {
+        await this._keep(connection, [[id, value]], revision);
+      }
       return value;
     })().finally(() => {
       // `forget` may have dropped this flight and a newer one may run.
@@ -628,24 +725,35 @@ export class CacheAside<T> {
         this._flights.delete(id);
       }
     });
+    self.loading = loading;
     this._flights.set(id, loading);
     return loading;
   }
 
   /** Loads ids together; each is in flight meanwhile, so a single read of one waits for it. */
   private async _loadBatch(
-    connection: CacheBase,
+    connection: CacheBase | undefined,
     ids: readonly string[],
     loadMany: (ids: readonly string[]) => Promise<ReadonlyMap<string, T>>,
   ): Promise<ReadonlyMap<string, T>> {
     const revision = Date.now();
+    // The flight of each id of this batch, filled right after the load starts.
+    const flights = new Map<string, Promise<T | undefined>>();
     const batch = (async (): Promise<ReadonlyMap<string, T>> => {
       const found = await loadMany(ids);
-      await this._keep(
-        connection,
-        ids.map((id) => [id, found.get(id)]),
-        revision,
-      );
+      for (const id of ids) {
+        // Only the ids no `forget` dropped meanwhile (their flight is still this batch's).
+        if (flights.get(id) === this._flights.get(id)) {
+          this._keepLocal(id, found.get(id));
+        }
+      }
+      if (connection !== undefined) {
+        await this._keep(
+          connection,
+          ids.map((id) => [id, found.get(id)]),
+          revision,
+        );
+      }
       return found;
     })();
     for (const id of ids) {
@@ -659,8 +767,143 @@ export class CacheAside<T> {
       // A failing batch rejects its caller; the waiting single reads get the same error.
       one.catch(() => undefined);
       this._flights.set(id, one);
+      flights.set(id, one);
     }
     return batch;
+  }
+
+  /**
+   * The connection of the links; links need one (`leyyo.cache.aside.links-need-cache` when it is
+   * made), so `cache: false` never reaches here.
+   */
+  private _cacheOfLinks(): CacheBase {
+    const name = this._options.cache;
+    return cache.get(name === false ? undefined : name);
+  }
+
+  /** The connection, or `undefined` for a cache-aside kept only in the process. */
+  private _connection(): CacheBase | undefined {
+    const name = this._options.cache;
+    return name === false ? undefined : cache.get(name);
+  }
+
+  /** The entry of the local layer, unless expired; a read moves it to the end (recently read). */
+  private _readLocal(id: string): LocalEntry<T> | undefined {
+    const entry = this._local.get(id);
+    if (entry === undefined) {
+      return undefined;
+    }
+    this._local.delete(id);
+    if (entry.expiresAt <= Date.now()) {
+      return undefined;
+    }
+    this._local.set(id, entry);
+    return entry;
+  }
+
+  /** Keeps a value or "not found" in the local layer, dropping the least recently read ones. */
+  private _keepLocal(id: string, value: T | undefined): void {
+    if (this._maxLocal === 0) {
+      return;
+    }
+    const ttl = value === undefined ? this._missingTtl : this._ttl;
+    this._local.delete(id);
+    this._local.set(id, { value, expiresAt: Date.now() + ttl * 1000 });
+    for (const oldest of this._local.keys()) {
+      if (this._local.size <= this._maxLocal) {
+        break;
+      }
+      this._local.delete(oldest);
+    }
+  }
+
+  /** Drops ids from the local layer and from the loads running, so the next read loads again. */
+  private _forgetLocal(ids: readonly string[]): void {
+    for (const id of ids) {
+      this._local.delete(id);
+      this._flights.delete(id);
+    }
+  }
+
+  /**
+   * Tells the other pods of a `forget` (`broadcast`); a publish that fails is logged, and their
+   * local entries end with their TTL.
+   */
+  private async _announce(ids: readonly string[]): Promise<void> {
+    const broadcast = this._options.broadcast;
+    if (broadcast === undefined) {
+      return;
+    }
+    try {
+      await broadcast.publish(broadcast.topic, { name: this.name, ids: [...ids] });
+    } catch (e) {
+      log.warn(
+        'a forget could not reach the other pods; their entries end with their TTL',
+        BaseError.cast(e),
+        {
+          name: this.name,
+          topic: broadcast.topic,
+          ids: ids.length,
+        },
+      );
+    }
+  }
+
+  /**
+   * Checks `cache`, `local`, `broadcast` and `links` together; answers the size of the local layer
+   * (0 without one).
+   * @throws {DeveloperError} `leyyo.cache.aside.invalid-local`, `leyyo.cache.aside.no-store`,
+   * `leyyo.cache.aside.links-need-cache`, `leyyo.cache.aside.broadcast-without-local`.
+   */
+  private _checkLayers(options: CacheAsideOptions<T>): number {
+    const max = options.local?.maxEntries;
+    if (max !== undefined && (!Number.isSafeInteger(max) || max < 1)) {
+      throw new DeveloperError(
+        'leyyo.cache.aside.invalid-local',
+        'The local layer keeps a whole number of entries, 1 or more',
+        {
+          name: options.name,
+          value: max,
+          hint: 'The local layer is bounded by count, so a process never holds more than maxEntries ids of a cache-aside.',
+          fix: `Give maxEntries as a whole number: new CacheAside({ name: '${options.name}', load, local: { maxEntries: 10000 } }).`,
+        },
+      );
+    }
+    if (options.cache === false && max === undefined) {
+      throw new DeveloperError(
+        'leyyo.cache.aside.no-store',
+        'A cache-aside without a cache needs its local layer',
+        {
+          name: options.name,
+          hint: 'cache: false keeps values only in the process; without local nothing is kept and every read loads.',
+          fix: `Add the local layer: new CacheAside({ name: '${options.name}', load, cache: false, local: { maxEntries: 10000 } }).`,
+        },
+      );
+    }
+    if (options.cache === false && options.links !== undefined) {
+      throw new DeveloperError(
+        'leyyo.cache.aside.links-need-cache',
+        'Links need a cache connection',
+        {
+          name: options.name,
+          hint: 'A link, its reference and its entries of "not found" live in the cache; the local layer keeps values by id only.',
+          fix: `Give the cache-aside a connection (leave cache out for main), or read by id: new CacheAside({ name: '${options.name}', load, local: { maxEntries: 10000 } }).`,
+        },
+      );
+    }
+    if (options.broadcast !== undefined && max === undefined) {
+      throw new DeveloperError(
+        'leyyo.cache.aside.broadcast-without-local',
+        'Only a local layer needs its forgets on every pod',
+        {
+          name: options.name,
+          topic: options.broadcast.topic,
+          hint: 'A cache server is shared by every pod, so forget clears it once; only the copies in the processes need the broadcast.',
+          fix: `Add the local layer: new CacheAside({ name: '${options.name}', load, local: { maxEntries: 10000 }, broadcast }), or leave broadcast out.`,
+        },
+      );
+    }
+    return max ?? 0;
   }
 
   /** A cache read; an unavailable cache answers nothing, so the loader runs. */
