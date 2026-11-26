@@ -1,6 +1,6 @@
 import { describe } from 'vitest';
 import { testTool } from '@leyyo/core/testing';
-import { cacheSuite } from '@leyyo/cache/testing';
+import { cacheSuite } from '@leyyo/cache/testing/suite';
 import { CacheIoredis } from '@leyyo/cache-ioredis';
 
 // Runs the shared suite through a Redis Cluster when CACHE_IOREDIS_CLUSTER_URL is set (the local my-redis-cluster);

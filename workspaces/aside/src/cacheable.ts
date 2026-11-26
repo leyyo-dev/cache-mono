@@ -63,6 +63,19 @@ interface Made {
 /** The cache-asides made for `@Cacheable` and `@CacheEvict`, by name. */
 class CacheableAsides {
   private readonly _made = new Map<string, Made>();
+  /**
+   * The options of the first `@Cacheable` of each name, taken when its class is defined, so an
+   * eviction can build the key of a name this process never read. Kept across the test resets:
+   * classes are defined once, when their module loads.
+   */
+  private readonly _declared = new Map<string, CacheableOptions>();
+
+  /** Takes the options of a `@Cacheable`, when its class is defined. */
+  declare(options: CacheableOptions): void {
+    if (!this._declared.has(options.name)) {
+      this._declared.set(options.name, options);
+    }
+  }
 
   /**
    * The cache-aside of a name, made at its first use; a second `@Cacheable` of the name with
@@ -106,9 +119,31 @@ class CacheableAsides {
     return created;
   }
 
-  /** The cache-aside of a name for an eviction; one that was never read needs nothing dropped. */
-  find(name: string): Made | undefined {
-    return this._made.get(name);
+  /**
+   * The cache-aside of a name for an eviction: the one already made, else one made from the
+   * options of its `@Cacheable`. A pod that never read the name still drops the key from the
+   * shared cache, where another pod put it.
+   * @throws {DeveloperError} `leyyo.cache.aside.evict-unknown` when no `@Cacheable` has the name.
+   */
+  forEviction(name: string, where: string): Made {
+    const made = this._made.get(name);
+    if (made !== undefined) {
+      return made;
+    }
+    const declared = this._declared.get(name);
+    if (declared === undefined) {
+      throw new DeveloperError(
+        'leyyo.cache.aside.evict-unknown',
+        `@CacheEvict '${name}' names no @Cacheable`,
+        {
+          name,
+          target: where,
+          hint: 'The key of an eviction is built like the key of its @Cacheable (its context fields and connection); without one in the process the key is unknown.',
+          fix: `Name the @Cacheable of the values ${where} changes, or load its class in this process.`,
+        },
+      );
+    }
+    return this.of(declared, where);
   }
 
   /**
@@ -190,6 +225,9 @@ function asyncOf(call: MethodCall<unknown>, result: unknown, decorator: string):
 
 const cacheableDef = defineMethodInterceptor<CacheableOptions>({
   fqn: 'leyyo.cache.aside.Cacheable',
+  validate: (options) => {
+    asides.declare(options);
+  },
   around: (call, next) => {
     const where = `${call.cls.name}.${call.member}`;
     const key = call.options.key;
@@ -204,13 +242,11 @@ const cacheEvictDef = defineMethodInterceptor<CacheEvictOptions>({
   repeat: 'multiple',
   around: async (call, next) => {
     const result = await asyncOf(call, next(), '@CacheEvict');
-    const made = asides.find(call.options.name);
-    if (made !== undefined) {
-      const key = call.options.key;
-      const keys = key === undefined ? evictKeyOf(call) : key(...(call.args as never[]));
-      const ids = (Array.isArray(keys) ? keys : [keys]) as readonly (string | number)[];
-      await made.aside.forget(ids.map((i) => asides.keyOf(made, i)));
-    }
+    const made = asides.forEviction(call.options.name, `${call.cls.name}.${call.member}`);
+    const key = call.options.key;
+    const keys = key === undefined ? evictKeyOf(call) : key(...(call.args as never[]));
+    const ids = (Array.isArray(keys) ? keys : [keys]) as readonly (string | number)[];
+    await made.aside.forget(ids.map((i) => asides.keyOf(made, i)));
     return result;
   },
 });

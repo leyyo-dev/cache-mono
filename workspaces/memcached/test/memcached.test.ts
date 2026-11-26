@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { config, DeveloperError, envSource } from '@leyyo/core';
 import { CacheQuotaError } from '@leyyo/cache';
-import { cacheSuite } from '@leyyo/cache/testing';
+import { cacheSuite } from '@leyyo/cache/testing/suite';
 import { CacheMemcached, CacheMemcachedConfig } from '@leyyo/cache-memcached';
 
 // Runs against a real server when CACHE_MEMCACHED_SERVER is set (e.g. the local docker server); skipped

@@ -180,6 +180,10 @@ class RateService {
   (SHA-256), never as it is. `@CacheEvict` drops the entry of the caller's context.
 - Methods that share a name share their values, so their TTLs, connection and context fields
   are one; calls of one key at the same time run the method once.
+- `@CacheEvict` builds its key from the options of the `@Cacheable` of its name, so it drops the
+  key from the shared cache also on a pod that never read the name. A name no `@Cacheable` of the
+  process has is a developer error. A local layer (`local` of `CacheAside`) of another pod is not
+  reached; give the cache-aside a `broadcast` for that.
 
 ## Developer errors
 
@@ -198,3 +202,4 @@ class RateService {
 | `leyyo.cache.aside.no-key`                  | a cached method has other arguments than one string or number, and no `key` |
 | `leyyo.cache.aside.not-async`               | a method of `@Cacheable` or `@CacheEvict` returns no promise                |
 | `leyyo.cache.aside.cacheable-conflict`      | two `@Cacheable` of one name differ in TTLs, connection or context          |
+| `leyyo.cache.aside.evict-unknown`           | `@CacheEvict` names no `@Cacheable` of the process                          |

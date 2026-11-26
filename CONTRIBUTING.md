@@ -70,7 +70,7 @@ standard TC39 decorators, `@leyyo/core` imported first.
   registers its checks with `healthChecks` and `cacheMetrics` creates its metrics through
   `metricFactory` of `@leyyo/core`, and the suite reads them from `testTool.infra()`. The packages
   never depend on `@leyyo/app-infra`.
-- Every driver runs the shared suite of `@leyyo/cache/testing` (`cacheSuite`) against a real
+- Every driver runs the shared suite of `@leyyo/cache/testing/suite` (`cacheSuite`) against a real
   server when its server is set (`CACHE_REDIS_URL`, `CACHE_IOREDIS_URL`, `CACHE_MEMCACHED_SERVER`), and is skipped otherwise.
 - The Redis drivers run it again through a proxy (`CACHE_REDIS_PROXY_URL`,
   `CACHE_IOREDIS_PROXY_URL`: `my-twemproxy`) and a Redis Cluster (`CACHE_REDIS_CLUSTER_URL`,

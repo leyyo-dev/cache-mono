@@ -122,6 +122,37 @@ describe('@Cacheable', () => {
     assert.deepEqual(service.calls, ['USD-TRY', 'USD-TRY']);
   });
 
+  test('[cache-t151] @CacheEvict drops the key on a pod that never read the name: another pod put it into the shared cache', async () => {
+    const first = await open();
+    const service = new RateService();
+    await service.rate('USD-TRY');
+    const shared = new Map(first.native.entries);
+    // A fresh pod: its cache-asides are not made yet; the shared cache keeps the value.
+    cache.$testReset();
+    await testResets.$testRun();
+    const second = await open();
+    for (const [key, entry] of shared) {
+      second.native.entries.set(key, entry);
+    }
+    await service.setRate('USD-TRY', 35);
+    assert.equal(await service.rate('USD-TRY'), 35);
+    assert.deepEqual(service.calls, ['USD-TRY', 'USD-TRY']);
+  });
+
+  test('[cache-t152] @CacheEvict of a name no @Cacheable has is a developer error', async () => {
+    await open();
+    class Orphan {
+      @CacheEvict({ name: 'never-cached' })
+      async drop(id: string): Promise<string> {
+        return Promise.resolve(id);
+      }
+    }
+    assert.equal(
+      await testTool.rejectionCodeOf(() => new Orphan().drop('a')),
+      'leyyo.cache.aside.evict-unknown',
+    );
+  });
+
   test('[cache-t41] key makes the key of other arguments; without it they are a developer error', async () => {
     await open();
     const service = new RateService();
