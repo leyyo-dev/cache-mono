@@ -1,4 +1,5 @@
 import { ErrorDef, TooManyRequestsError } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
 
 /**
  * The cache server refused a command because a limit was reached: out of memory (`OOM`), busy with
@@ -7,8 +8,7 @@ import { ErrorDef, TooManyRequestsError } from '@leyyo/core';
  * Callers that use the cache only to save reads (cache-aside) treat it like `CacheUnavailableError`
  * and go on with the store.
  */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'Cache {{cache}} refused the command: a limit was reached ({{op}})',
-  fqn: 'leyyo.cache.CacheQuotaError',
 })
 export class CacheQuotaError extends TooManyRequestsError {}
