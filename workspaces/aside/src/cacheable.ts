@@ -241,8 +241,9 @@ const cacheEvictDef = defineMethodInterceptor<CacheEvictOptions>({
   fqn: 'leyyo.cache.aside.CacheEvict',
   repeat: 'multiple',
   around: async (call, next) => {
-    const result = await asyncOf(call, next(), '@CacheEvict');
+    // Resolved before the method runs: an unknown name fails the call before its write is done.
     const made = asides.forEviction(call.options.name, `${call.cls.name}.${call.member}`);
+    const result = await asyncOf(call, next(), '@CacheEvict');
     const key = call.options.key;
     const keys = key === undefined ? evictKeyOf(call) : key(...(call.args as never[]));
     const ids = (Array.isArray(keys) ? keys : [keys]) as readonly (string | number)[];
