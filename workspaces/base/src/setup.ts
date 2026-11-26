@@ -203,9 +203,9 @@ export class CacheSetup<D extends CacheBase, O extends object, C extends object 
     });
   }
 
-  /** The driver class this setup builds, for the examples of its errors (`CacheRedis` without a config). */
+  /** The driver class this setup builds, for the examples of its errors (`Cache<Driver>` without a config, so a memory or third-party driver is never named after another one). */
   private get _className(): string {
-    return setupChecks.classOf(this._own, 'CacheRedis');
+    return setupChecks.classOf(this._own, 'Cache<Driver>');
   }
 
   private _assertOpen(): void {
