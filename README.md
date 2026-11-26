@@ -27,17 +27,18 @@
 
 # @leyyo/cache-mono
 
-Caches of the Leyyo platform for Node.js: the cache base and its drivers. A connection is named,
+Caches of the Leyyo platform for Node.js: the cache base, its drivers and cache-aside over them. A connection is named,
 opens at bootstrap and closes at shutdown; every write carries a TTL, keys start with the service
 name, and a write guarded by a revision keeps an old record from replacing a newer one. Each
 workspace versions on its own.
 
-| Workspace | Folder                 | Package                  | What it is                                          |
-| --------- | ---------------------- | ------------------------ | --------------------------------------------------- |
-| base      | `workspaces/base`      | `@leyyo/cache`           | the cache base, a memory cache and the driver tests |
-| redis     | `workspaces/redis`     | `@leyyo/cache-redis`     | the Redis driver, through node-redis                |
-| ioredis   | `workspaces/ioredis`   | `@leyyo/cache-ioredis`   | the Redis driver, through ioredis                   |
-| memcached | `workspaces/memcached` | `@leyyo/cache-memcached` | the Memcached driver, through memcache-client       |
+| Workspace | Folder                 | Package                  | What it is                                                                          |
+| --------- | ---------------------- | ------------------------ | ----------------------------------------------------------------------------------- |
+| base      | `workspaces/base`      | `@leyyo/cache`           | the cache base, a memory cache and the driver tests                                 |
+| redis     | `workspaces/redis`     | `@leyyo/cache-redis`     | the Redis driver, through node-redis                                                |
+| ioredis   | `workspaces/ioredis`   | `@leyyo/cache-ioredis`   | the Redis driver, through ioredis                                                   |
+| memcached | `workspaces/memcached` | `@leyyo/cache-memcached` | the Memcached driver, through memcache-client                                       |
+| aside     | `workspaces/aside`     | `@leyyo/cache-aside`     | cache-aside with negative entries over any cache driver, one load per key at a time |
 
 ## Commands
 
