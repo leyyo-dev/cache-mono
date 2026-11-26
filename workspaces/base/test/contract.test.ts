@@ -17,6 +17,9 @@ dataSourceContractSuite(11, {
   failOpen: (connection, isFailing) => {
     (connection as FlakyMemory).failOpen = isFailing;
   },
+  drop: (connection, isDropped) => {
+    (connection as FlakyMemory).isDropped = isDropped;
+  },
   infra: true,
   reset: () => {
     connections.$testReset();
