@@ -32,7 +32,16 @@
 # @leyyo/cache-memcached
 
 The Memcached driver of the Leyyo cache, through memcache-client. It is the only package that
-installs `memcache-client`; applications import `MemcacheClient` from here when they need it.
+installs `memcache-client`; applications import `MemcacheClient` and `MemcacheClientOptions` from
+`@leyyo/cache-memcached/sdk`. The main entry does not re-export them: importing the driver loads no
+memcache-client, and the driver loads it when a connection opens.
+
+**Breaking:** `MemcacheClient` and `MemcacheClientOptions` no longer come from
+`@leyyo/cache-memcached`. A project that imported them from there changes the import:
+
+```ts
+import { MemcacheClient } from '@leyyo/cache-memcached/sdk';
+```
 
 ```bash
 npm install @leyyo/core @leyyo/cache @leyyo/cache-memcached
@@ -48,11 +57,17 @@ CacheMemcached.create('pages')
   .attach();
 ```
 
+A connection opens on its first command (see "When a connection opens" of `@leyyo/cache`); its
+config is still read and checked at start. `CACHE_MEMCACHED_EAGER=true` (or `eager: true`) opens it
+at start, and `CACHE_EAGER` wins over both. `.native` before the open throws
+`leyyo.cache.not-open`.
+
 | Key                                  | Field                                      |
 | ------------------------------------ | ------------------------------------------ |
 | `CACHE_MEMCACHED_SERVER`             | `server`, `host:port`                      |
 | `CACHE_MEMCACHED_PREFIX`             | `prefix`; the service name when missing    |
 | `CACHE_MEMCACHED_COMMAND_TIMEOUT_MS` | `commandTimeoutMs`; 2000, `0` for no limit |
+| `CACHE_MEMCACHED_EAGER`              | `eager`; opens at start, off when missing  |
 
 - `CACHE_MEMCACHED_COMMAND_TIMEOUT_MS` (`commandTimeoutMs`, 2000 by default, `0` for no limit)
   bounds every command: one without an answer by then fails with `CacheTimeoutError` (504), which
@@ -86,11 +101,12 @@ CacheMemcached.create('pages')
 
 ## Environment variables
 
-| Key                                  | Type              | Default    | Secret | Aliases |
-| ------------------------------------ | ----------------- | ---------- | ------ | ------- |
-| `CACHE_MEMCACHED_SERVER`             | text              | (required) |        |         |
-| `CACHE_MEMCACHED_PREFIX`             | text \| undefined | (optional) |        |         |
-| `CACHE_MEMCACHED_COMMAND_TIMEOUT_MS` | integer           | `2000`     |        |         |
+| Key                                  | Type                 | Default    | Secret | Aliases |
+| ------------------------------------ | -------------------- | ---------- | ------ | ------- |
+| `CACHE_MEMCACHED_SERVER`             | text                 | (required) |        |         |
+| `CACHE_MEMCACHED_PREFIX`             | text \| undefined    | (optional) |        |         |
+| `CACHE_MEMCACHED_COMMAND_TIMEOUT_MS` | integer              | `2000`     |        |         |
+| `CACHE_MEMCACHED_EAGER`              | boolean \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

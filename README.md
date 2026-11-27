@@ -28,7 +28,7 @@
 # @leyyo/cache-mono
 
 Caches of the Leyyo platform for Node.js: the cache base, its drivers and cache-aside over them. A connection is named,
-opens at bootstrap and closes at shutdown; every write carries a TTL, keys start with the service
+opens on its first command (at bootstrap when it is eager) and closes at shutdown; every write carries a TTL, keys start with the service
 name, and a write guarded by a revision keeps an old record from replacing a newer one. Each
 workspace versions on its own.
 
@@ -39,6 +39,10 @@ workspace versions on its own.
 | ioredis   | `workspaces/ioredis`   | `@leyyo/cache-ioredis`   | the Redis driver, through ioredis                                                   |
 | memcached | `workspaces/memcached` | `@leyyo/cache-memcached` | the Memcached driver, through memcache-client                                       |
 | aside     | `workspaces/aside`     | `@leyyo/cache-aside`     | cache-aside with negative entries over any cache driver, one load per key at a time |
+
+A driver loads its library (node-redis, ioredis, memcache-client) only when its connection opens,
+and re-exports it only from its `/sdk` entry (`@leyyo/cache-redis/sdk`, ...), never from its main
+one.
 
 ## Commands
 

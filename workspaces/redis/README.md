@@ -32,7 +32,17 @@
 # @leyyo/cache-redis
 
 The Redis driver of the Leyyo cache, through node-redis. It is the only package that installs
-`redis`; applications import `createClient` from here when they need it.
+`redis`; applications and other leyyo packages import it from `@leyyo/cache-redis/sdk`
+(`createClient`, `createCluster`, `ErrorReply`, `SocketClosedUnexpectedlyError`,
+`RedisClusterOptions`). The main entry does not re-export it: importing the driver loads no
+node-redis, and the driver loads it when a connection opens.
+
+**Breaking:** these names no longer come from `@leyyo/cache-redis`. A project that imported them
+from there changes the import:
+
+```ts
+import { createClient, ErrorReply } from '@leyyo/cache-redis/sdk';
+```
 
 ```bash
 npm install @leyyo/core @leyyo/cache @leyyo/cache-redis
@@ -42,14 +52,19 @@ npm install @leyyo/core @leyyo/cache @leyyo/cache-redis
 import { CACHE_REDIS_CONFIG, CacheRedis } from '@leyyo/cache-redis';
 
 CacheRedis.configure(CACHE_REDIS_CONFIG); // CACHE_REDIS_URL, CACHE_REDIS_PREFIX
-CacheRedis.named('sessions').configure({ url: sessionsUrl, prefix: 'auth' }); // options
+CacheRedis.named('sessions').configure({ url: sessionsUrl, prefix: 'auth', eager: true }); // options
 ```
+
+A connection opens on its first command (see "When a connection opens" of `@leyyo/cache`); its
+config is still read and checked at start. `CACHE_REDIS_EAGER=true` (or `eager: true`) opens it at
+start, and `CACHE_EAGER` wins over both. `.native` before the open throws `leyyo.cache.not-open`.
 
 | Key                              | Field                                               |
 | -------------------------------- | --------------------------------------------------- |
 | `CACHE_REDIS_URL`                | `url`, `redis://user:password@host:6379/0` (secret) |
 | `CACHE_REDIS_PREFIX`             | `prefix`; the service name when missing             |
 | `CACHE_REDIS_COMMAND_TIMEOUT_MS` | `commandTimeoutMs`; 2000, `0` for no limit          |
+| `CACHE_REDIS_EAGER`              | `eager`; opens at start, off when missing           |
 
 - `CACHE_REDIS_COMMAND_TIMEOUT_MS` (`commandTimeoutMs`, 2000 by default, `0` for no limit) bounds
   every command: one without an answer by then fails with `CacheTimeoutError` (504), which leaves
@@ -86,10 +101,10 @@ CacheRedis.named('sessions').configure({ url: sessionsUrl, prefix: 'auth' }); //
 ## What the server is
 
 A connection set up as one server (neither `.cluster()` nor `.proxy()`) asks its server what it
-is before it opens: a short connection with RESP2, without client info and without reconnecting,
+is before it opens (at start when it is eager, else on its first command): a short connection with RESP2, without client info and without reconnecting,
 sends `PING` and `INFO cluster`. A cluster node, or a proxy that refuses `INFO` (an error, or a
 closed connection as Twemproxy does), is the developer error `leyyo.cache.redis.wrong-topology`
-at the start, instead of `MOVED` errors later or a start that hangs (node-redis opens with
+when it opens, instead of `MOVED` errors later or an open that hangs (node-redis opens with
 `HELLO` and `CLIENT SETINFO`, which a proxy answers by closing the socket, and reconnects
 forever). A user whose ACL denies `INFO` is not checked. A failure of the network comes out as
 the cache's unavailable error, as before.
@@ -111,11 +126,12 @@ not span the shards of a Redis Cluster, and a proxy does not pass them.
 
 ## Environment variables
 
-| Key                              | Type              | Default    | Secret | Aliases |
-| -------------------------------- | ----------------- | ---------- | ------ | ------- |
-| `CACHE_REDIS_URL`                | text              | (required) | secret |         |
-| `CACHE_REDIS_PREFIX`             | text \| undefined | (optional) |        |         |
-| `CACHE_REDIS_COMMAND_TIMEOUT_MS` | integer           | `2000`     |        |         |
+| Key                              | Type                 | Default    | Secret | Aliases |
+| -------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `CACHE_REDIS_URL`                | text                 | (required) | secret |         |
+| `CACHE_REDIS_PREFIX`             | text \| undefined    | (optional) |        |         |
+| `CACHE_REDIS_COMMAND_TIMEOUT_MS` | integer              | `2000`     |        |         |
+| `CACHE_REDIS_EAGER`              | boolean \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

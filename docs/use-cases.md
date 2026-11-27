@@ -20,7 +20,7 @@ command; every key is `<prefix>:<key>`, the prefix being the service name unless
 is not a positive integer is a developer error.
 
 ```ts
-CacheRedis.configure(CACHE_REDIS_CONFIG); // `main`, reads CACHE_REDIS_* at bootstrap
+CacheRedis.configure(CACHE_REDIS_CONFIG); // `main`, reads CACHE_REDIS_* at bootstrap, opens on first use
 
 await cache.get('main').set('order:1', json, 600);
 ```
@@ -188,8 +188,8 @@ environment and Twemproxy in another. Multi-key scripts and `MULTI` break silent
 production.
 
 **What Leyyo offers.** The setup says `.cluster()` or `.proxy()`; the driver adapts (key by key, a
-pipeline instead of `MULTI`, scripts in steps) and checks at start that a connection set up as one
-server really is one (`leyyo.cache.redis.wrong-topology`).
+pipeline instead of `MULTI`, scripts in steps) and checks when it opens that a connection set up as
+one server really is one (`leyyo.cache.redis.wrong-topology`).
 
 ```ts
 CacheRedis.named('sessions').configure({ url: sessionsUrl, prefix: 'auth' }).cluster();
@@ -197,7 +197,8 @@ CacheRedis.named('sessions').configure({ url: sessionsUrl, prefix: 'auth' }).clu
 
 **What it brings.**
 
-- A wrong topology fails at start, not in a script at runtime.
+- A wrong topology fails when the connection opens (at start when it is eager), not in a script
+  later.
 - `deleteByPrefix` runs only where `SCAN` can see every key (`canScan`); elsewhere entries end with
   their TTL.
 
@@ -236,6 +237,38 @@ tell a registry when it opens.
 - Hit rates per connection and operation without wiring.
 
 **cache-u16**
+
+## A cache that opens on its first command (2026-11-27)
+
+**Situation.** A service attaches a cache it needs only on some paths (a report, an admin page), or
+one of several Redis drivers it may use. Opening every connection at start loads every client
+library, connects to every server and slows every pod's start (and every cold start), even when
+most of them are never used.
+
+**In NestJS.** A Redis client made in a provider's factory is loaded and connects when the module
+starts. `lazyConnect` of ioredis delays only the socket; the library is loaded either way, and
+which clients connect early is decided per provider by hand.
+
+**What Leyyo offers.** A cache connection opens on its first command: its driver loads its library
+then (`await import(...)`), and concurrent first commands share one open. Its config is still read
+and checked at start, and its health check is `UP` (idle) until then. `eager: true`,
+`CACHE_{DRIVER}_EAGER` or the area's `CACHE_EAGER` (which wins) open it at start; the memory cache
+is eager by default. The libraries come from the drivers' `/sdk` entries
+(`@leyyo/cache-redis/sdk`, `@leyyo/cache-ioredis/sdk`, `@leyyo/cache-memcached/sdk`).
+
+```ts
+CacheRedis.configure(CACHE_REDIS_CONFIG); // read at start, opens on its first command
+CacheRedis.named('sessions').configure({ url, prefix: 'auth', eager: true }); // opens at start
+// CACHE_EAGER=true: every cache opens at start, without a code change
+```
+
+**What it brings.**
+
+- A start that loads and connects only what it uses; a wrong key still stops the start.
+- Operations choose per environment, with one key, whether a cache opens at start.
+- A wrong secret or a server that is down fails the first command, and the next one tries again.
+
+**cache-u159** cache-t154, cache-t155, cache-t156, cache-t157, cache-t158
 
 ## At parity with NestJS
 

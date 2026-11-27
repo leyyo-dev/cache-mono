@@ -12,7 +12,10 @@ banner) come from the global leyyo CLI (`npm i -g @leyyo/cli-runner`); nothing a
 - `@leyyo/core` comes from the registry (leyyo/common-mono publishes it). It is a peer dependency
   of every package, and a dev dependency for its own tests.
 - `@leyyo/cache` is a peer dependency of every driver, linked with `"*"` as a dev dependency.
-- The library of a driver is installed by that driver only and re-exported from it.
+- The library of a driver is installed by that driver only and re-exported only from its `/sdk`
+  entry (`@leyyo/cache-redis/sdk`), never from its main entry: a driver loads its library with
+  `await import(...)` when its connection opens (types with `import type`), so importing it loads
+  nothing (the leyyo `dsr.3.8` rule).
 - There is no `cache-contracts` and no `cache-types`.
 - Inside this repository packages resolve to their source through the `@leyyo/cache-mono`
   condition (tsconfig `customConditions`, Vitest `resolve.conditions`), in builds to `dist/`.
@@ -29,7 +32,10 @@ standard TC39 decorators, `@leyyo/core` imported first.
   `Cache{Driver}Config` (`CACHE_{DRIVER}_*`) and its FQN. `.configure(...)` takes the options or the
   config, `.native(...)` the library's own options; `.attach()` adds the connection to the pool
   (`cache.get(name)`, `main` without a name), and `CacheHost` opens and closes them with the
-  lifecycle. The memory cache, `CacheMemory`, has no config.
+  lifecycle. A cache is `outbound` (`static direction` of `CacheBase`): its config is read at
+  start, but it opens on its first command unless it is eager (`eager` of its options,
+  `CACHE_{DRIVER}_EAGER`, the area's `CACHE_EAGER`, which wins); the memory cache is eager by
+  default (`static defaultEager`). The memory cache, `CacheMemory`, has no config.
 - A driver whose servers may stand in more than one way extends `CacheTopologySetup` (`.cluster()`,
   `.proxy()`) instead of `CacheSetup`. Options of `.native(...)` that Leyyo sets itself are
   reported with `warnOwned(native, keys)` of `CacheBase`, never with a log line of the driver.

@@ -36,7 +36,7 @@ marks a connection down (`dsr.10.1`, `dsr.10.2`); a driver maps its library's re
 import { cache } from '@leyyo/cache';
 import { CACHE_REDIS_CONFIG, CacheRedis } from '@leyyo/cache-redis';
 
-CacheRedis.configure(CACHE_REDIS_CONFIG); // `main`, reads CACHE_REDIS_* at bootstrap
+CacheRedis.configure(CACHE_REDIS_CONFIG); // `main`, reads CACHE_REDIS_* at bootstrap, opens on its first command
 
 const main = cache.get('main');
 await main.set('order:1', json, 600);
@@ -79,15 +79,51 @@ name is `main` without one.
 | `.native(options)`   | optional, once: the library's own options                                           |
 | `.hook(h, options?)` | optional, repeatable: a hook of this connection only (see "Hooks")                  |
 | `.optional()`        | optional, once: the application starts without it (see "Optional connections")      |
-| `.attach()`          | adds the connection to the pool (`cache.get(name)`); it opens at bootstrap          |
+| `.attach()`          | adds the connection to the pool (`cache.get(name)`); see "When a connection opens"  |
 
 The config of a driver is an on-demand section: an application that gives options sets none of
 its keys. A connection named other than `main` reads `CACHE_{DRIVER}_{NAME}_*`.
 
+## When a connection opens
+
+A cache only sends commands to its server (its `direction` is `outbound`), so a connection opens
+on its first command, not at bootstrap. Until then its driver has loaded no library and made no
+connection; concurrent first commands share one open.
+
+- `CacheHost` reads and checks the config of every attached connection at bootstrap, opened or
+  not: a missing or wrong key stops the start.
+- A wrong secret, a server that is down or a wrong topology shows on the first command, which
+  fails with the error of the open (`CacheUnavailableError` for a server it cannot reach); a
+  required connection tries to open again on its next command. After shutdown no command opens it
+  again.
+- The health check of a connection that has not opened yet is `UP` (idle), so readiness does not
+  wait for it.
+- `.native` before the open throws the developer error `leyyo.cache.not-open`: await
+  `connection.connect()` first, read it after a command, or make the connection eager.
+- The memory cache (`CacheMemory`) opens nothing real and loads no library, so it opens at
+  bootstrap by default; `eager: false` leaves it for its first command too.
+
+An eager connection opens at bootstrap; a required one that cannot open stops the start. Whether
+a connection is eager, the first that is set wins:
+
+| Where                                                                                               | Reaches                               |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `CACHE_EAGER` (`CacheConfig`, `CACHE_CONFIG`)                                                       | every cache connection of the process |
+| `eager` of its options: `.configure({ eager })`, or `CACHE_{DRIVER}_EAGER` when it reads its config | that connection                       |
+| the driver's default (`static defaultEager`)                                                        | off; on for the memory cache          |
+
+`CACHE_EAGER=true` makes operations open every cache at start without a code change;
+`CACHE_EAGER=false` leaves every one, the memory cache too, for its first command.
+`connection.$leyyo.isEager()` tells what was decided. The drivers built on the cache drivers (the
+Redis drivers of search, pubsub, timeseries and vector, the BullMQ driver of queue) take `eager`
+too: their own `{FORK}_EAGER` key works, and `CACHE_REDIS_EAGER` / `CACHE_IOREDIS_EAGER` reach
+them through the fallback of their config. `CACHE_EAGER` reaches only the cache pool.
+
 ## Optional connections
 
-Every connection is required, caches too: one that cannot open at bootstrap stops the start. A
-cache the application can run without says so where it is defined:
+Every connection is required, caches too: an eager one that cannot open at bootstrap stops the
+start, and one that opens on its first command fails that command. A cache the application can
+run without says so where it is defined:
 
 ```ts
 CacheRedis.configure(CACHE_REDIS_CONFIG).optional();
@@ -167,7 +203,11 @@ leyyo/common-mono.
 
 ## Environment variables
 
-None: the package reads no environment variable.
+| Key           | Type                 | Default    | Secret | Aliases |
+| ------------- | -------------------- | ---------- | ------ | ------- |
+| `CACHE_EAGER` | boolean \| undefined | (optional) |        |         |
+
+`CacheConfig` (`CACHE_CONFIG`): `true` opens every cache connection at start, `false` leaves every one for its first command; it wins over the `eager` of each connection.
 
 ## Errors
 
