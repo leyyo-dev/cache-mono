@@ -8,11 +8,11 @@ import {
   type CacheErrorClass,
   type CacheSettings,
 } from '@leyyo/cache';
-import {
+import type {
   MemcacheClient,
-  type MemcacheClientOptions,
-  type MultiRetrievalResponse,
-  type RetrievalCommandResponse,
+  MemcacheClientOptions,
+  MultiRetrievalResponse,
+  RetrievalCommandResponse,
 } from 'memcache-client';
 import { CacheMemcachedConfig, type CacheMemcachedOptions } from './config/memcached.config.ts';
 
@@ -100,8 +100,8 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
         'The Memcached client exists once the connection is opened',
         {
           cache: this.name,
-          hint: 'The connection opens at bootstrap; before that it has no Memcached client.',
-          fix: 'Use the connection after the application has started (in a handler or an @OnReady method), not while modules load or in a constructor; check isConnected when unsure.',
+          hint: 'The client is made when the connection opens: at bootstrap for an eager connection, else on its first command.',
+          fix: 'Await connection.connect() before reading .native, read it after a command, or open the connection at start with .configure({ eager: true }) (CACHE_MEMCACHED_EAGER=true); check isConnected when unsure.',
         },
       );
     }
@@ -114,7 +114,8 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
   }
 
   /**
-   * Opens the connection to the server of the options and asks it for its version.
+   * Opens the connection to the server of the options and asks it for its version; loads
+   * memcache-client on the first open.
    * @throws {ConfigLoadError} when the config of the connection is missing or wrong.
    */
   protected async open(): Promise<void> {
@@ -127,6 +128,8 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
     const timeout = this.commandTimeoutMs;
     const timeouts = timeout > 0 ? { cmdTimeout: timeout } : {};
     this.warnOwned(this._library, ['ignoreNotStored', ...Object.keys(timeouts)]);
+    // Loaded on the first open: an application whose connection never opens never loads it.
+    const { MemcacheClient } = await import('memcache-client');
     const client = new MemcacheClient({
       ...this._library,
       ...timeouts,

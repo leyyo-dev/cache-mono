@@ -1,5 +1,5 @@
 import { DeveloperError } from '@leyyo/core';
-import { ErrorReply, SocketClosedUnexpectedlyError } from 'redis';
+import { redisLibrary } from './redis-library.ts';
 import type { CacheRedis, RedisClient } from './redis.ts';
 
 /** Who needs a single server: the area and the connection, for the errors. */
@@ -73,6 +73,8 @@ class RedisSingleServerImpl implements RedisSingleServer {
     try {
       info = await client.info('cluster');
     } catch (e) {
+      // Loaded already: the client that asked was made with it.
+      const { ErrorReply, SocketClosedUnexpectedlyError } = await redisLibrary.load();
       // A user whose ACL denies INFO cannot tell; the server is taken as one.
       if (e instanceof ErrorReply && e.message.startsWith('NOPERM')) {
         return 'single';

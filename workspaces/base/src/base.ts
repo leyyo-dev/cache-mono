@@ -1,5 +1,7 @@
 import {
   BaseError,
+  config,
+  type ConnectionDirection,
   connections,
   DeveloperError,
   logger,
@@ -10,6 +12,7 @@ import {
   type HookSet,
 } from '@leyyo/core';
 import type { CacheTopology } from './cache-topology.ts';
+import { CacheConfig } from './config/cache.config.ts';
 import type { CacheConflictError } from './errors/cache-conflict.error.ts';
 import type { CacheQuotaError } from './errors/cache-quota.error.ts';
 import type { CacheServerError } from './errors/cache-server.error.ts';
@@ -29,6 +32,13 @@ export interface CacheOptions {
    * `CACHE_DEFAULT_COMMAND_TIMEOUT_MS` (2000) when missing.
    */
   readonly commandTimeoutMs?: number | undefined;
+  /**
+   * Whether the connection opens at start. Off by default (on for the memory cache): a cache
+   * connection opens on its first command, so its driver loads its library and connects only
+   * then, and a wrong secret shows there. Its config is still read and checked at start.
+   * `CACHE_EAGER` wins over it.
+   */
+  readonly eager?: boolean | undefined;
 }
 
 /**
@@ -82,6 +92,11 @@ export interface CacheBaseLeyyo<O> {
   /** What `.native(...)` gave the driver; `undefined` without it. */
   readonly library: unknown;
   /**
+   * Whether the connection opens at start: `CACHE_EAGER`, else its own `eager`, else the default
+   * of its driver (`defaultEager`). Reads its options (after the config load).
+   */
+  isEager(): boolean;
+  /**
    * Gives the cache the hooks of its own (`.hook(...)` of its setup); its setup calls it
    * before it opens.
    */
@@ -125,6 +140,21 @@ export abstract class CacheBase<
     const setup = this.create(name);
     return { configure: (value) => setup.configure(value) };
   }
+
+  /**
+   * What the driver does with its server: `outbound` for a cache (it only sends commands), so a
+   * connection opens on its first command unless it is eager. Read by `CacheHost` to decide when
+   * the connection opens (`connections.start` of `@leyyo/core`).
+   */
+  static direction: ConnectionDirection = 'outbound';
+
+  /**
+   * Whether a connection of the driver opens at start when neither its own `eager` (option or
+   * key) nor `CACHE_EAGER` says: off, so it opens on its first command. The memory cache says
+   * `true`: it loads no library and opens nothing real, so its `native` reads right after the
+   * start; `eager: false` still makes it open on its first command.
+   */
+  static defaultEager = false;
 
   /** The name of the connection, unique among the cache connections of the process. */
   readonly name: string;
@@ -189,6 +219,10 @@ export abstract class CacheBase<
     this._leyyo ??= {
       options: () => this.resolved(),
       library: this._libraryGiven,
+      isEager: () =>
+        this._areaSettings()?.eager ??
+        (this.resolved().eager ?? (this.constructor as { defaultEager?: boolean }).defaultEager) ===
+          true,
       setHooks: (own) => {
         this._ownHooks = own;
       },
@@ -288,6 +322,16 @@ export abstract class CacheBase<
     return prefix;
   }
 
+  /** What the driver does with its server: the `static direction` of its class. */
+  get direction(): ConnectionDirection {
+    return (this.constructor as { direction?: ConnectionDirection }).direction ?? 'outbound';
+  }
+
+  /** `CACHE_EAGER`, once the config is loaded. */
+  private _areaSettings(): CacheConfig | undefined {
+    return config.isLoaded ? config.get(CacheConfig) : undefined;
+  }
+
   /**
    * The client of the driver's library, for what Leyyo does not offer.
    * @throws {DeveloperError} `leyyo.cache.not-open` before the connection is open.
@@ -298,8 +342,8 @@ export abstract class CacheBase<
   abstract get isConnected(): boolean;
 
   /**
-   * Opens the connection; the lifecycle calls it at bootstrap, after the config is loaded. Once it
-   * is open, the hooks are told (`opened`), without waiting for them: the connection's own
+   * Opens the connection: `CacheHost` calls it at bootstrap for an eager connection, else its first
+   * command does, after the config is loaded. Once it is open, the hooks are told (`opened`), without waiting for them: the connection's own
    * (`.hook(...)` of its setup) when it has any, else those of `cache.hook(...)` and of every data
    * source. A second call while one is in flight shares it.
    * @throws {ConfigLoadError} when the config of the connection is missing or wrong, and what the
@@ -367,7 +411,11 @@ export abstract class CacheBase<
     }
   }
 
-  /** Opens the connection of the driver's library; does nothing when it is open. */
+  /**
+   * Opens the connection of the driver's library; does nothing when it is open. A driver loads its
+   * library here (`await import(...)`, types with `import type`), so an application whose
+   * connection never opens never loads it.
+   */
   protected abstract open(): Promise<void>;
 
   /** Closes the connection of the driver's library; does nothing when it is closed. */
@@ -833,7 +881,8 @@ export abstract class CacheBase<
   /**
    * Sends a call to the library: an error of the package comes out as it is, the driver's own
    * command timeout becomes `CacheTimeoutError`, an error the driver knows (`errorClassOf`) its
-   * class, and every other failure `CacheUnavailableError`. An optional connection known to be down
+   * class, and every other failure `CacheUnavailableError`. A connection left for its first
+   * command opens first (`ensureOpen` of its `connections` entry). An optional connection known to be down
    * fails at once (not the ping, which tells whether it is back), and each result tells
    * `connections` of `@leyyo/core` whether it is up: only `CacheUnavailableError` marks it down.
    */
@@ -841,6 +890,15 @@ export abstract class CacheBase<
     const connection = connections.find('cache', this.name);
     if (op !== 'ping') {
       connection?.assertUp();
+    }
+    if (connection !== undefined && !this.isConnected) {
+      // A connection left for its first command opens here; concurrent first calls share one
+      // open. Its failure is told to the connection by `ensureOpen` itself.
+      try {
+        await connection.ensureOpen();
+      } catch (e) {
+        throw this._errorOf(e, op);
+      }
     }
     if (!this.isConnected) {
       const error = new CacheUnavailableError({ cache: this.name, op });

@@ -20,6 +20,9 @@ export interface MemoryStore {
  * has no config: `.configure(...)` takes only options.
  */
 export class CacheMemory extends CacheBase<MemoryStore> {
+  /** Opens at start unless `eager: false` (or `CACHE_EAGER`) says otherwise. */
+  static override defaultEager = true;
+
   private readonly _store: MemoryStore = { entries: new Map(), revisions: new Map() };
   private _isConnected = false;
 

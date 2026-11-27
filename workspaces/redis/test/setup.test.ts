@@ -1,9 +1,10 @@
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, beforeAll, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testTool } from '@leyyo/core/testing';
 import { config, ConfigLoadError, DeveloperError } from '@leyyo/core';
 import { cache, CacheQuotaError, CacheServerError } from '@leyyo/cache';
-import { CACHE_REDIS_CONFIG, CacheRedis, ErrorReply } from '@leyyo/cache-redis';
+import { CACHE_REDIS_CONFIG, CacheRedis } from '@leyyo/cache-redis';
+import { ErrorReply } from '@leyyo/cache-redis/sdk';
 import { ClientClosedError, MultiErrorReply, SimpleError } from 'redis';
 
 afterEach(() => {
@@ -35,6 +36,16 @@ describe('setup without a server', () => {
 });
 
 describe('errors of the server', () => {
+  // The driver loads node-redis when a connection opens, and only an open client meets its errors:
+  // an open that fails (nothing listens on port 1) loads it, as the first open of an application does.
+  beforeAll(async () => {
+    const loader = CacheRedis.create('loader')
+      .configure({ url: 'redis://127.0.0.1:1', prefix: 't' })
+      .attach();
+    await assert.rejects(loader.connect());
+    cache.$testReset();
+  });
+
   let made = 0;
   /** The class the driver gives an error of node-redis. */
   const classOf = (e: unknown): unknown => {

@@ -2,13 +2,8 @@ import { strict as assert } from 'node:assert';
 import { describe, test } from 'vitest';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { DeveloperError } from '@leyyo/core';
-import {
-  CacheRedis,
-  ErrorReply,
-  redisSingleServer,
-  SocketClosedUnexpectedlyError,
-  type RedisClient,
-} from '@leyyo/cache-redis';
+import { CacheRedis, redisSingleServer, type RedisClient } from '@leyyo/cache-redis';
+import { ErrorReply, SocketClosedUnexpectedlyError } from '@leyyo/cache-redis/sdk';
 
 const user = { area: 'search', name: 'main' };
 

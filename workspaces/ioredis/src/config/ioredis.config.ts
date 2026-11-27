@@ -26,4 +26,9 @@ export class CacheIoredisConfig implements CacheIoredisOptions {
    * waits without a limit. A tuning field: not sealed.
    */
   @Field('leyyo.core.Integer') commandTimeoutMs = CACHE_DEFAULT_COMMAND_TIMEOUT_MS;
+  /**
+   * `CACHE_IOREDIS_EAGER`: the connection opens at start; off when missing (it opens on its first
+   * command). `CACHE_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
 }

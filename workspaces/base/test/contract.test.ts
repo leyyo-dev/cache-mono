@@ -9,7 +9,9 @@ dataSourceContractSuite(11, {
   area: 'cache',
   tech: 'memory',
   pool: cache,
-  setup: (name) => FlakyMemory.flaky(name).configure({}),
+  // The contract opens every connection at bootstrap: eager, as before a connection opened on its
+  // first command (broker-308); the lazy open is covered by cache-t154 and the tests after it.
+  setup: (name) => FlakyMemory.flaky(name).configure({ eager: true }),
   bare: (name) => FlakyMemory.flaky(name),
   host: () => new CacheHost(),
   operate: (connection) => connection.get('a'),

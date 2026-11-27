@@ -7,19 +7,16 @@ import {
   type CacheSettings,
   type CacheTopology,
 } from '@leyyo/cache';
-import {
+import type {
   createClient,
-  createCluster,
-  ErrorReply,
-  MultiErrorReply,
-  TimeoutError,
-  type RedisClientOptions,
-  type RedisClusterType,
-  type RedisFunctions,
-  type RedisModules,
-  type RedisScripts,
-  type TypeMapping,
+  RedisClientOptions,
+  RedisClusterType,
+  RedisFunctions,
+  RedisModules,
+  RedisScripts,
+  TypeMapping,
 } from 'redis';
+import { redisLibrary } from './redis-library.ts';
 import { redisSingleServer, type RedisServerKind, type SingleServerUser } from './single-server.ts';
 import { CacheRedisConfig, type CacheRedisOptions } from './config/redis.config.ts';
 
@@ -169,8 +166,8 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
         'The Redis client exists once the connection is opened',
         {
           cache: this.name,
-          hint: 'The connection opens at bootstrap; before that it has no node-redis client.',
-          fix: 'Use the connection after the application has started (in a handler or an @OnReady method), not while modules load or in a constructor; check isConnected when unsure.',
+          hint: 'The client is made when the connection opens: at bootstrap for an eager connection, else on its first command.',
+          fix: 'Await connection.connect() before reading .native, read it after a command, or open the connection at start with .configure({ eager: true }) (CACHE_REDIS_EAGER=true); check isConnected when unsure.',
         },
       );
     }
@@ -183,7 +180,8 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
   }
 
   /**
-   * Opens the connection, with the URL of the options (`.native(...)` cannot override it).
+   * Opens the connection, with the URL of the options (`.native(...)` cannot override it); loads
+   * node-redis on the first open.
    * @throws {ConfigLoadError} when the config of the connection is missing or wrong.
    */
   protected async open(): Promise<void> {
@@ -208,6 +206,7 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
    * the socket plus the command timeout; a client that does not get ready by then is destroyed.
    */
   private async _connect(url: string): Promise<RedisClient> {
+    const { createClient } = await redisLibrary.load();
     const client = createClient({
       ...this._library,
       ...this._commandOptions(),
@@ -238,6 +237,7 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
   private async _connectCluster(url: string): Promise<RedisClusterClient> {
     const defaults: RedisClientOptions = { ...this._library };
     delete defaults.url;
+    const { createCluster } = await redisLibrary.load();
     const cluster = createCluster({
       rootNodes: [{ url }],
       defaults: { ...defaults, ...this._commandOptions(), disableOfflineQueue: true },
@@ -337,7 +337,9 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
   }
 
   protected override isCommandTimeout(e: unknown): boolean {
-    return e instanceof TimeoutError;
+    // Loaded: a client exists only after the load.
+    const library = redisLibrary.loaded;
+    return library !== undefined && e instanceof library.TimeoutError;
   }
 
   /**
@@ -346,10 +348,12 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
    * node-redis (a closed client, a socket error) is left to `CacheUnavailableError`.
    */
   protected override errorClassOf(e: unknown): CacheErrorClass | undefined {
-    if (!(e instanceof ErrorReply)) {
+    // Loaded: a client exists only after the load.
+    const library = redisLibrary.loaded;
+    if (library === undefined || !(e instanceof library.ErrorReply)) {
       return undefined;
     }
-    const failed = e instanceof MultiErrorReply ? e.errors().next().value : undefined;
+    const failed = e instanceof library.MultiErrorReply ? e.errors().next().value : undefined;
     return cacheRedisKit.replyClassOf((failed ?? e).message);
   }
 
@@ -363,6 +367,7 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
    * `leyyo.cache.redis.wrong-topology` otherwise, when the server is a cluster node or a proxy.
    */
   private async _probe(url: string): Promise<void> {
+    const { createClient } = await redisLibrary.load();
     const probe = createClient({
       ...this._library,
       url,

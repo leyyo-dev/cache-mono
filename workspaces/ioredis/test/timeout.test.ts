@@ -3,12 +3,8 @@ import { strict as assert } from 'node:assert';
 import { testTool } from '@leyyo/core/testing';
 import { config, ConfigLoadError, ServiceUnavailableError } from '@leyyo/core';
 import { cache, CacheTimeoutError } from '@leyyo/cache';
-import {
-  CACHE_IOREDIS_CONFIG,
-  CacheIoredis,
-  CacheIoredisConfig,
-  type Redis,
-} from '@leyyo/cache-ioredis';
+import { CACHE_IOREDIS_CONFIG, CacheIoredis, CacheIoredisConfig } from '@leyyo/cache-ioredis';
+import type { Redis } from '@leyyo/cache-ioredis/sdk';
 import { LostServer } from './lost-server.ts';
 
 const servers: LostServer[] = [];

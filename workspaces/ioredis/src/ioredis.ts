@@ -7,7 +7,9 @@ import {
   type CacheSettings,
   type CacheTopology,
 } from '@leyyo/cache';
-import { Cluster, Redis, type RedisOptions } from 'ioredis';
+import type * as Ioredis from 'ioredis';
+import type { Cluster, Redis, RedisOptions } from 'ioredis';
+import { ioredisLibrary } from './ioredis-library.ts';
 import { CacheIoredisConfig, type CacheIoredisOptions } from './config/ioredis.config.ts';
 
 /** The keys `SCAN` looks at in one step of `deleteByPrefix`. */
@@ -89,8 +91,8 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
         'The ioredis client exists once the connection is opened',
         {
           cache: this.name,
-          hint: 'The connection opens at bootstrap; before that it has no ioredis client.',
-          fix: 'Use the connection after the application has started (in a handler or an @OnReady method), not while modules load or in a constructor; check isConnected when unsure.',
+          hint: 'The client is made when the connection opens: at bootstrap for an eager connection, else on its first command.',
+          fix: 'Await connection.connect() before reading .native, read it after a command, or open the connection at start with .configure({ eager: true }) (CACHE_IOREDIS_EAGER=true); check isConnected when unsure.',
         },
       );
     }
@@ -103,7 +105,7 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
   }
 
   /**
-   * Opens the connection with the URL of the options.
+   * Opens the connection with the URL of the options; loads ioredis on the first open.
    * @throws {ConfigLoadError} when the config of the connection is missing or wrong.
    */
   protected async open(): Promise<void> {
@@ -127,11 +129,13 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
         ? { protocol: 2 as const, enableReadyCheck: false, disableClientInfo: true }
         : {}),
     };
+    // Loaded on the first open: an application whose connection never opens never loads it.
+    const library = await ioredisLibrary.load();
     if (this.topology === 'standalone') {
       await this._probe(url, options);
     }
     const client: Redis | Cluster =
-      this.topology === 'cluster' ? this._cluster(url, own) : new Redis(url, own);
+      this.topology === 'cluster' ? this._cluster(library, url, own) : new library.Redis(url, own);
     let hasBeenReady = false;
     // Every failed try of the reconnect is an `error` event; only the loss and the return are
     // told. A first connect that fails throws to the caller instead.
@@ -208,6 +212,7 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
    * @throws {DeveloperError} `leyyo.cache.ioredis.wrong-topology` for a cluster node or a proxy.
    */
   private async _probe(url: string, options: Omit<RedisOptions, 'replyMapping'>): Promise<void> {
+    const { Redis } = await ioredisLibrary.load();
     const probe = new Redis(url, {
       ...options,
       lazyConnect: true,
@@ -341,6 +346,7 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
 
   protected override async removeMatching(pattern: string): Promise<number> {
     // A cluster keeps its keys on its masters: each is gone over on its own.
+    const { Cluster } = await ioredisLibrary.load();
     const nodes = this.native instanceof Cluster ? this.native.nodes('master') : [this.native];
     let count = 0;
     for (const node of nodes) {
@@ -440,14 +446,14 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
   }
 
   /** The cluster client, with the URL as its first node and its credentials for every node. */
-  private _cluster(url: string, options: RedisOptions): Cluster {
+  private _cluster(library: typeof Ioredis, url: string, options: RedisOptions): Cluster {
     const parsed = new URL(url);
     const auth = {
       ...(parsed.username === '' ? {} : { username: decodeURIComponent(parsed.username) }),
       ...(parsed.password === '' ? {} : { password: decodeURIComponent(parsed.password) }),
       ...(parsed.protocol === 'rediss:' ? { tls: {} } : {}),
     };
-    return new Cluster([{ host: parsed.hostname, port: Number(parsed.port || 6379) }], {
+    return new library.Cluster([{ host: parsed.hostname, port: Number(parsed.port || 6379) }], {
       lazyConnect: true,
       enableOfflineQueue: false,
       keyPrefix: '',
