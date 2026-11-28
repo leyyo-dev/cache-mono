@@ -38,7 +38,7 @@ class OfflineIoredis extends CacheIoredis {
 }
 
 const KEY = { id: 'k1', secret: 'cache-hook-key' };
-const URL = 'redis://yelmer:Fener77!!@localhost:6379';
+const URL = 'redis://leyyo:Foobar123!!@127.0.0.1:36379';
 
 afterEach(() => {
   cache.$testReset();
@@ -60,7 +60,7 @@ describe('hooks', () => {
       fields: { prefix: 'app' },
     });
     testMatch.same(got[0]?.fields['url'], sourceHookTool.digest(URL, KEY));
-    assert.ok(!JSON.stringify(got[0]).includes('Fener77'));
+    assert.ok(!JSON.stringify(got[0]).includes('Foobar123'));
     await item.close();
   });
 });
