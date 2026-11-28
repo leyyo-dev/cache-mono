@@ -84,6 +84,34 @@ name is `main` without one.
 The config of a driver is an on-demand section: an application that gives options sets none of
 its keys. A connection named other than `main` reads `CACHE_{DRIVER}_{NAME}_*`.
 
+The options every driver's options extend (`CacheOptions`):
+
+| Option             | What it does                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------------- |
+| `prefix`           | the prefix of every key; the service name by default, so keys read `<service>:<key>`              |
+| `commandTimeoutMs` | the longest wait for one command (2000; `0` waits without a limit), then `CacheTimeoutError`      |
+| `eager`            | opens the connection at bootstrap instead of on its first command (see "When a connection opens") |
+| `connectionScope`  | `process` (the default) or `request`: how long the client lives, in code only (see below)         |
+
+### Connection scope
+
+`connectionScope` of the options (`CacheConnectionScope`) says how long the client lives: `process`
+(the default) opens it once (at bootstrap when the connection is eager, else on its first command)
+and shares it with every command until shutdown, so `native` is one object for the process.
+`request` is for runtimes that forbid reusing a socket across requests (Cloudflare Workers): one
+client per request, so `native` belongs to the request that reads it and is never kept in a field
+or across requests. `cache.get(name).connectionScope` tells the scope, once the config is loaded
+for a connection that reads its config.
+
+- It is given in code only (`.configure({ connectionScope })`): no driver config reads it, since it
+  follows the runtime, not the deployment.
+- Every driver runs `process` only today (Redis, ioredis, Memcached and the memory cache). `request`
+  on one is the developer error `leyyo.cache.unsupported-scope`, never ignored: at `.attach()` for
+  options in code, or at start when a driver turns the values of its config into options that ask
+  for it. A driver that runs per request adds `request` to its `connectionScopes`.
+- The scope does not change when a connection opens: a `process` connection is still left for its
+  first command unless it is eager.
+
 ## When a connection opens
 
 A cache only sends commands to its server (its `direction` is `outbound`), so a connection opens
@@ -237,10 +265,14 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | `leyyo.cache.invalid-ttl`             | A cache TTL is a positive integer of seconds                                            |
 | `leyyo.cache.missing-options`         | A cache setup needs .configure(...) before .attach()                                    |
 | `leyyo.cache.not-found`               | No cache connection of this name                                                        |
+| `leyyo.cache.unsupported-scope`       | ${driver} (${this.name}) does not run with the connection scope ${scope}                |
 | `leyyo.core.setup.repeated-option`    | .${method}() can be called once on a cache setup                                        |
 
 ## Literals
 
-The package defines no literals.
+| Type                   | List                        | Values                           |
+| ---------------------- | --------------------------- | -------------------------------- |
+| `CacheConnectionScope` | `CacheConnectionScopeItems` | `process`, `request`             |
+| `CacheTopology`        | `CacheTopologyItems`        | `standalone`, `cluster`, `proxy` |
 
 <!-- lists:end -->

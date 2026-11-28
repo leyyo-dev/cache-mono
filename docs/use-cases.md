@@ -267,8 +267,17 @@ CacheRedis.named('sessions').configure({ url, prefix: 'auth', eager: true }); //
 - A start that loads and connects only what it uses; a wrong key still stops the start.
 - Operations choose per environment, with one key, whether a cache opens at start.
 - A wrong secret or a server that is down fails the first command, and the next one tries again.
+- `connectionScope` (`process`, `request`) is in the options already, so a driver that opens a
+  client per request on an edge runtime comes later without changing the API; the open on the
+  first command stays as it is.
 
 **cache-u159** cache-t154, cache-t155, cache-t156, cache-t157, cache-t158
+
+**cache-d162** cache-t160 — `connectionScope: 'request'` on a driver that runs `process` only:
+refused at attach, or at start when the options come from a config, never ignored.
+
+**cache-e163** cache-t161 — A driver that lists `request` in its `connectionScopes` runs per
+request.
 
 ## At parity with NestJS
 
