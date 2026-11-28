@@ -45,6 +45,8 @@ npm install --save-dev vitest @leyyo/cache-testing
 
 ```ts
 import { cacheSuite } from '@leyyo/cache-testing';
+
+cacheSuite(1, (prefix) => CacheRedis.create(prefix).configure({ url, prefix }).attach());
 ```
 
 It is a test package: a dev dependency of tests only, never a dependency of production code, so
@@ -53,4 +55,8 @@ need no Vitest (memory drivers and helpers) stay in `@leyyo/cache/testing`.
 
 ## Exports
 
-- `cacheSuite`
+- `cacheSuite`: the behaviour every cache driver must have; it connects and closes the connection itself.
+
+Types:
+
+- `CacheSuiteFactory`: opens a fresh connection; `prefix` is unique per call, so suites never see each other's keys on a shared server.

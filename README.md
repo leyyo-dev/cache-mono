@@ -34,7 +34,8 @@ workspace versions on its own.
 
 | Workspace | Folder                 | Package                  | What it is                                                                          |
 | --------- | ---------------------- | ------------------------ | ----------------------------------------------------------------------------------- |
-| base      | `workspaces/base`      | `@leyyo/cache`           | the cache base, a memory cache and the driver tests                                 |
+| base      | `workspaces/base`      | `@leyyo/cache`           | the cache base and a memory cache                                                   |
+| testing   | `workspaces/testing`   | `@leyyo/cache-testing`   | the shared driver tests, on Vitest; a dev dependency of tests only                  |
 | redis     | `workspaces/redis`     | `@leyyo/cache-redis`     | the Redis driver, through node-redis                                                |
 | ioredis   | `workspaces/ioredis`   | `@leyyo/cache-ioredis`   | the Redis driver, through ioredis                                                   |
 | memcached | `workspaces/memcached` | `@leyyo/cache-memcached` | the Memcached driver, through memcache-client                                       |
