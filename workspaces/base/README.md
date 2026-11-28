@@ -111,6 +111,10 @@ for a connection that reads its config.
   for it. A driver that runs per request adds `request` to its `connectionScopes`.
 - The scope does not change when a connection opens: a `process` connection is still left for its
   first command unless it is eager.
+- A connection of the `request` scope never opens at start, also on a driver that opens at start by
+  default: `eager: true` in its options, or `CACHE_{DRIVER}_EAGER` in its driver's config, is the
+  developer error `leyyo.cache.eager-request`, at `.attach()` for options in code or at start for a
+  config, and `CACHE_EAGER=true` fails the start with it too while such a connection is attached.
 
 ## When a connection opens
 
@@ -120,6 +124,13 @@ connection; concurrent first commands share one open.
 
 - `CacheHost` reads and checks the config of every attached connection at bootstrap, opened or
   not: a missing or wrong key stops the start.
+- A config reference the driver cannot read is a developer error with core's keys, the same in every
+  area: `leyyo.core.config.no-config` when the setup is built (`.attach()`, or the start for a setup
+  that is not attached) and the driver has no config, so it takes options only, or its config is not
+  a `@Config` class (for a name other than `main`); `leyyo.core.config.wrong-config` when the
+  options are read at start and the reference names another driver's config. Both carry `area`
+  (`cache`) and `name` (the connection) in their params; `wrong-config` adds `expected` and
+  `actual`, the two config classes.
 - A wrong secret, a server that is down or a wrong topology shows on the first command, which
   fails with the error of the open (`CacheUnavailableError` for a server it cannot reach); a
   required connection tries to open again on its next command. After shutdown no command opens it
@@ -257,6 +268,7 @@ The codes of the `DeveloperError`s the package throws: a mistake in the code or 
 | ------------------------------------- | --------------------------------------------------------------------------------------- |
 | `leyyo.core.setup.attached`           | This cache setup is already attached; create a new one                                  |
 | `leyyo.cache.duplicate-name`          | A cache connection of this name is already attached                                     |
+| `leyyo.cache.eager-request`           | ${driver} (${this.name}) opens a client per request and cannot open at start (${given}) |
 | `leyyo.cache.invalid-command-timeout` | A cache command timeout is a whole number of milliseconds from 0 to 2147483647          |
 | `leyyo.cache.invalid-key`             | A cache key is not empty                                                                |
 | `leyyo.cache.invalid-name`            | A cache connection name is kebab-case                                                   |

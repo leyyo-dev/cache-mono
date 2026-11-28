@@ -279,6 +279,9 @@ refused at attach, or at start when the options come from a config, never ignore
 **cache-e163** cache-t161 — A driver that lists `request` in its `connectionScopes` runs per
 request.
 
+**cache-d164** cache-t161 — `eager` with `connectionScope: 'request'`: refused
+(`leyyo.cache.eager-request`), the option at attach, or `CACHE_EAGER=true` at start; never ignored.
+
 ## At parity with NestJS
 
 - Get, set and delete with a TTL, and joining concurrent loads of one key (`wrap`): cache-manager
