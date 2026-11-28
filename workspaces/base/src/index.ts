@@ -11,6 +11,7 @@ export {
   type CacheSettings,
 } from './base.ts';
 export { CACHE_CONFIG, CacheConfig } from './config/cache.config.ts';
+export { CacheConnectionScopeItems, type CacheConnectionScope } from './cache-connection-scope.ts';
 export { CacheTopologyItems, type CacheTopology } from './cache-topology.ts';
 export { cacheRedisKit, type CacheRedisKit } from './redis-scripts.ts';
 export { CacheUnavailableError } from './errors/cache-unavailable.error.ts';

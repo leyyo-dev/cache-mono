@@ -11,6 +11,7 @@ import {
   type SourceSettings,
   type HookSet,
 } from '@leyyo/core';
+import type { CacheConnectionScope } from './cache-connection-scope.ts';
 import type { CacheTopology } from './cache-topology.ts';
 import { CacheConfig } from './config/cache.config.ts';
 import type { CacheConflictError } from './errors/cache-conflict.error.ts';
@@ -39,6 +40,13 @@ export interface CacheOptions {
    * `CACHE_EAGER` wins over it.
    */
   readonly eager?: boolean | undefined;
+  /**
+   * How long the client of the connection lives: `process` (default), one client for the process;
+   * `request`, one client per request, only on a driver that runs per request
+   * (`connectionScopes`), else a developer error (`leyyo.cache.unsupported-scope`). Given in code
+   * only: no driver config reads it, as it follows the runtime, not the deployment.
+   */
+  readonly connectionScope?: CacheConnectionScope | undefined;
 }
 
 /**
@@ -49,6 +57,9 @@ export const CACHE_DEFAULT_COMMAND_TIMEOUT_MS = 2000;
 
 /** The longest wait a Node.js timer takes; a longer one fires at once. */
 const MAX_TIMER_MS = 2_147_483_647;
+
+/** The scopes of a driver that opens one client for the process. */
+const PROCESS_SCOPE: readonly CacheConnectionScope[] = Object.freeze(['process']);
 
 /** The TTL of a reference set written again by `removeMembers` (its own TTL is not known). */
 const REF_TTL_SECONDS = 600;
@@ -179,7 +190,7 @@ export abstract class CacheBase<
    * Takes the driver, the name, where the settings come from and what `.native(...)` gave. Options
    * given in code are checked here; a config when it is read.
    * @throws {DeveloperError} `leyyo.cache.invalid-name`, `leyyo.cache.invalid-prefix`,
-   * `leyyo.cache.invalid-command-timeout`.
+   * `leyyo.cache.invalid-command-timeout`, `leyyo.cache.unsupported-scope`.
    */
   protected constructor(
     tech: string,
@@ -208,6 +219,7 @@ export abstract class CacheBase<
     if ('options' in settings) {
       this._prefix = this._prefixOf(settings.options);
       this._checkCommandTimeout(settings.options);
+      this._checkScope(settings.options);
     }
   }
 
@@ -243,13 +255,18 @@ export abstract class CacheBase<
    * The options, resolved once: those given in code, or the values of the config, read after the
    * config is loaded. Drivers read them when they connect.
    * @throws {ConfigLoadError}, {DeveloperError} `leyyo.cache.wrong-config`,
-   * `leyyo.cache.invalid-prefix`, `leyyo.cache.invalid-command-timeout`.
+   * `leyyo.cache.invalid-prefix`, `leyyo.cache.invalid-command-timeout`,
+   * `leyyo.cache.unsupported-scope`.
    */
   protected resolved(): O {
     if (this._resolved === undefined) {
       const read = sourceSettings.read(this._settings, { area: 'cache', name: this.name });
       const resolved = 'options' in read ? read.options : this.toOptions(read.config);
       this._checkCommandTimeout(resolved);
+      if (!('options' in read)) {
+        // Options in code were checked at attach; a driver may turn the config's values.
+        this._checkScope(resolved);
+      }
       this._resolved = resolved;
       this._prefix ??= this._prefixOf(resolved);
     }
@@ -306,6 +323,35 @@ export abstract class CacheBase<
     );
   }
 
+  /**
+   * Refuses a `connectionScope` the driver does not run.
+   * @throws {DeveloperError} `leyyo.cache.unsupported-scope`.
+   */
+  private _checkScope(options: O): void {
+    const scope = this._scopeOf(options);
+    if (this.connectionScopes.includes(scope)) {
+      return;
+    }
+    const driver = this.constructor.name;
+    throw new DeveloperError(
+      'leyyo.cache.unsupported-scope',
+      `${driver} (${this.name}) does not run with the connection scope ${scope}`,
+      {
+        cache: this.name,
+        driver,
+        scope,
+        scopes: [...this.connectionScopes],
+        hint: 'A client per request is for runtimes that forbid reusing a socket across requests (Cloudflare Workers); the drivers of Node.js open one client for the process.',
+        fix: `Leave connectionScope out of the options of ${driver} (process), or use a driver that runs per request.`,
+      },
+    );
+  }
+
+  /** The `connectionScope` of the options; `process` without it. */
+  private _scopeOf(options: O): CacheConnectionScope {
+    return options.connectionScope ?? 'process';
+  }
+
   private _prefixOf(options: O): string {
     const prefix = options.prefix ?? systemInfo.serviceName;
     if (prefix === undefined || prefix === '' || prefix.endsWith(':')) {
@@ -333,10 +379,32 @@ export abstract class CacheBase<
   }
 
   /**
-   * The client of the driver's library, for what Leyyo does not offer.
+   * The client of the driver's library, for what Leyyo does not offer. With `connectionScope`
+   * `process` it is one object for the process; with `request` it may be the client of the
+   * current request only: read it where it is used, never keep it in a field or across requests
+   * (Workers refuse a socket of another request).
    * @throws {DeveloperError} `leyyo.cache.not-open` before the connection is open.
    */
   abstract get native(): N;
+
+  /**
+   * How long the client of the connection lives: `process` (default), one client opened once and
+   * shared by every command until shutdown, so `native` is the same object for every command;
+   * `request`, one client per request (an edge driver), so `native` belongs to the request that
+   * reads it and is never kept beyond it. Read from the options, so after the config is loaded
+   * for a config source.
+   */
+  get connectionScope(): CacheConnectionScope {
+    return this._scopeOf(this.resolved());
+  }
+
+  /**
+   * The connection scopes the driver runs: `process` only; a driver that opens a client per
+   * request adds `request`. Asked while the connection is built, so a getter, never a field.
+   */
+  protected get connectionScopes(): readonly CacheConnectionScope[] {
+    return PROCESS_SCOPE;
+  }
 
   /** Whether the connection is open and commands can be sent. */
   abstract get isConnected(): boolean;

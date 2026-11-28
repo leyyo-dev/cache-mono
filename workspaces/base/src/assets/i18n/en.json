@@ -1,4 +1,8 @@
 {
+  "leyyo.cache.CacheConnectionScope": {
+    "process": "One client for the process",
+    "request": "One client per request"
+  },
   "leyyo.cache.CacheTopology": {
     "standalone": "Standalone",
     "cluster": "Cluster",
