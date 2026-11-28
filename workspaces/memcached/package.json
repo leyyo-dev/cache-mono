@@ -1,11 +1,12 @@
 {
   "name": "@leyyo/cache-memcached",
-  "version": "2.0.10",
+  "version": "2.0.11",
   "description": "The Memcached driver of the Leyyo cache: a named Memcached connection through memcache-client",
   "keywords": [
     "leyyo",
     "cache",
     "memcached",
+    "experimental",
     "typescript",
     "x-be-component",
     "x-mr-child"
