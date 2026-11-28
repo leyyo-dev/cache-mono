@@ -44,7 +44,7 @@ describe('configure', () => {
     cache.$testReset();
     assert.equal(
       testTool.codeOf(() => CacheMemory.create('b').configure('some.Config').attach()),
-      'leyyo.cache.no-config',
+      'leyyo.core.config.no-config',
     );
   });
 });

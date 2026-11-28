@@ -113,7 +113,7 @@ describe('connection scope', () => {
   test('[cache-t161] a driver that runs per request takes the request scope; every scope has a text', async () => {
     config.load({ sources: [testTool.source()] });
     const edge = EdgeMemory.edge('edge')
-      .configure({ prefix: 'orders', connectionScope: 'request', eager: false })
+      .configure({ prefix: 'orders', connectionScope: 'request' })
       .attach();
     assert.equal(edge.connectionScope, 'request');
     const host = new CacheHost();
@@ -122,6 +122,26 @@ describe('connection scope', () => {
     assert.equal(await edge.get('a'), undefined);
     assert.equal(edge.isConnected, true);
     await host.close();
+
+    // Never eager with the request scope, not even on a driver that is by default: `eager: true`
+    // is refused at attach, `CACHE_EAGER` at start.
+    assert.equal(
+      testTool.codeOf(() =>
+        EdgeMemory.edge('eager')
+          .configure({ prefix: 'orders', connectionScope: 'request', eager: true })
+          .attach(),
+      ),
+      'leyyo.cache.eager-request',
+    );
+    connections.$testReset();
+    cache.$testReset();
+    config.$testReset();
+    EdgeMemory.edge('edge').configure({ prefix: 'orders', connectionScope: 'request' }).attach();
+    config.load({ sources: [testTool.source({ CACHE_EAGER: 'true' }, 'env')] });
+    assert.equal(
+      await testTool.rejectionCodeOf(new CacheHost().connect()),
+      'leyyo.cache.eager-request',
+    );
 
     const texts = (en as Record<string, Record<string, string> | undefined>)[
       'leyyo.cache.CacheConnectionScope'

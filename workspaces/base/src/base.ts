@@ -45,6 +45,8 @@ export interface CacheOptions {
    * `request`, one client per request, only on a driver that runs per request
    * (`connectionScopes`), else a developer error (`leyyo.cache.unsupported-scope`). Given in code
    * only: no driver config reads it, as it follows the runtime, not the deployment.
+   * It never opens at start: with `eager: true` or `CACHE_EAGER=true` the request scope is a
+   * developer error (`leyyo.cache.eager-request`).
    */
   readonly connectionScope?: CacheConnectionScope | undefined;
 }
@@ -190,7 +192,8 @@ export abstract class CacheBase<
    * Takes the driver, the name, where the settings come from and what `.native(...)` gave. Options
    * given in code are checked here; a config when it is read.
    * @throws {DeveloperError} `leyyo.cache.invalid-name`, `leyyo.cache.invalid-prefix`,
-   * `leyyo.cache.invalid-command-timeout`, `leyyo.cache.unsupported-scope`.
+   * `leyyo.cache.invalid-command-timeout`, `leyyo.cache.unsupported-scope`,
+   * `leyyo.cache.eager-request`.
    */
   protected constructor(
     tech: string,
@@ -232,9 +235,10 @@ export abstract class CacheBase<
       options: () => this.resolved(),
       library: this._libraryGiven,
       isEager: () =>
-        this._areaSettings()?.eager ??
-        (this.resolved().eager ?? (this.constructor as { defaultEager?: boolean }).defaultEager) ===
-          true,
+        !this._isPerRequest(this._areaSettings()?.eager) &&
+        (this._areaSettings()?.eager ??
+          (this.resolved().eager ??
+            (this.constructor as { defaultEager?: boolean }).defaultEager) === true),
       setHooks: (own) => {
         this._ownHooks = own;
       },
@@ -254,9 +258,10 @@ export abstract class CacheBase<
   /**
    * The options, resolved once: those given in code, or the values of the config, read after the
    * config is loaded. Drivers read them when they connect.
-   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.cache.wrong-config`,
+   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.core.config.wrong-config`,
    * `leyyo.cache.invalid-prefix`, `leyyo.cache.invalid-command-timeout`,
-   * `leyyo.cache.unsupported-scope`.
+   * `leyyo.cache.unsupported-scope`,
+   * `leyyo.cache.eager-request`.
    */
   protected resolved(): O {
     if (this._resolved === undefined) {
@@ -324,12 +329,15 @@ export abstract class CacheBase<
   }
 
   /**
-   * Refuses a `connectionScope` the driver does not run.
-   * @throws {DeveloperError} `leyyo.cache.unsupported-scope`.
+   * Refuses a `connectionScope` the driver does not run, and `eager: true` with the request scope.
+   * @throws {DeveloperError} `leyyo.cache.unsupported-scope`, `leyyo.cache.eager-request`.
    */
   private _checkScope(options: O): void {
     const scope = this._scopeOf(options);
     if (this.connectionScopes.includes(scope)) {
+      if (scope === 'request' && (options as { readonly eager?: boolean }).eager === true) {
+        this._refuseEagerRequest('eager: true');
+      }
       return;
     }
     const driver = this.constructor.name;
@@ -350,6 +358,40 @@ export abstract class CacheBase<
   /** The `connectionScope` of the options; `process` without it. */
   private _scopeOf(options: O): CacheConnectionScope {
     return options.connectionScope ?? 'process';
+  }
+
+  /**
+   * Whether the connection has the request scope, so nothing opens it at start: its client opens
+   * per request.
+   * @throws {DeveloperError} `leyyo.cache.eager-request` when `CACHE_EAGER` (`area`) turns it on.
+   */
+  private _isPerRequest(area: boolean | undefined): boolean {
+    if (this._scopeOf(this.resolved()) !== 'request') {
+      return false;
+    }
+    if (area === true) {
+      this._refuseEagerRequest('CACHE_EAGER=true');
+    }
+    return true;
+  }
+
+  /**
+   * Refuses to open a connection with the request scope at start.
+   * @throws {DeveloperError} `leyyo.cache.eager-request`.
+   */
+  private _refuseEagerRequest(given: string): never {
+    const driver = this.constructor.name;
+    throw new DeveloperError(
+      'leyyo.cache.eager-request',
+      `${driver} (${this.name}) opens a client per request and cannot open at start (${given})`,
+      {
+        cache: this.name,
+        driver,
+        given,
+        hint: 'With connectionScope request the client opens for each request and closes after it; at start there is no request, so the connection cannot be eager.',
+        fix: `Leave eager out of the options of the "${this.name}" connection (or set it false) and unset CACHE_EAGER and CACHE_<DRIVER>_EAGER, or use connectionScope process.`,
+      },
+    );
   }
 
   private _prefixOf(options: O): string {
