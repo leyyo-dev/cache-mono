@@ -6,7 +6,7 @@ import { cache, CacheServerError, CacheUnavailableError } from '@leyyo/cache';
 import { cacheSuite } from '@leyyo/cache/testing/suite';
 import { CacheIoredis, CacheIoredisConfig } from '@leyyo/cache-ioredis';
 
-// Runs against a real server when CACHE_IOREDIS_URL is set (e.g. the local docker server); skipped
+// Runs against a real server when CACHE_IOREDIS_URL is set (locally ly-redis); skipped
 // otherwise.
 const isSet = testTool.envOf('CACHE_IOREDIS')['url'] !== undefined;
 

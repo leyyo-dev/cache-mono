@@ -6,7 +6,7 @@ import { CacheQuotaError } from '@leyyo/cache';
 import { cacheSuite } from '@leyyo/cache/testing/suite';
 import { CacheMemcached, CacheMemcachedConfig } from '@leyyo/cache-memcached';
 
-// Runs against a real server when CACHE_MEMCACHED_SERVER is set (e.g. the local docker server); skipped
+// Runs against a real server when CACHE_MEMCACHED_SERVER is set (locally ly-memcached); skipped
 // otherwise.
 const isSet = testTool.envOf('CACHE_MEMCACHED')['server'] !== undefined;
 

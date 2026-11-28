@@ -6,7 +6,7 @@ import { cache, CacheServerError, CacheUnavailableError } from '@leyyo/cache';
 import { cacheSuite } from '@leyyo/cache/testing/suite';
 import { CacheRedis, CacheRedisConfig } from '@leyyo/cache-redis';
 
-// Runs against a real server when CACHE_REDIS_URL is set (e.g. the local docker server); skipped
+// Runs against a real server when CACHE_REDIS_URL is set (locally ly-redis); skipped
 // otherwise.
 const isSet = testTool.envOf('CACHE_REDIS')['url'] !== undefined;
 

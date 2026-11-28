@@ -8,7 +8,7 @@ const env = testTool.envOf('CACHE_IOREDIS');
 const servers = { single: env['url'], cluster: env['clusterUrl'], proxy: env['proxyUrl'] };
 
 // A connection set up as one server finds out at open what its server really is, without hanging
-// on a proxy; against the local my-redis, my-redis-cluster and my-twemproxy when their URLs are set.
+// on a proxy; against the local ly-redis, ly-redis-cluster and ly-twemproxy when their URLs are set.
 describe.skipIf(Object.values(servers).some((u) => u === undefined))(
   'the server of a connection set up as one server',
   () => {

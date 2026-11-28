@@ -95,7 +95,7 @@ describe('single server', () => {
 const env = testTool.envOf('CACHE_REDIS');
 const servers = { single: env['url'], cluster: env['clusterUrl'], proxy: env['proxyUrl'] };
 
-// Against the local my-redis, my-redis-cluster and my-twemproxy when their URLs are set. Each is
+// Against the local ly-redis, ly-redis-cluster and ly-twemproxy when their URLs are set. Each is
 // opened as a plain connection (a proxy with .proxy(), which node-redis needs to talk to it), as
 // a driver does before it knows what the server is.
 describe.skipIf(Object.values(servers).some((u) => u === undefined))('single server, live', () => {
@@ -139,7 +139,7 @@ describe('the server of a cache connection', () => {
 });
 
 // A connection set up as one server finds out at open what its server really is, without hanging
-// on a proxy; against the local my-redis, my-redis-cluster and my-twemproxy.
+// on a proxy; against the local ly-redis, ly-redis-cluster and ly-twemproxy.
 describe.skipIf(Object.values(servers).some((u) => u === undefined))(
   'the server of a cache connection, live',
   () => {
