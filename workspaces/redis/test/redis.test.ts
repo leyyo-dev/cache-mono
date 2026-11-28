@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { testTool } from '@leyyo/core/testing';
 import { config, connections, envSource } from '@leyyo/core';
 import { cache, CacheServerError, CacheUnavailableError } from '@leyyo/cache';
-import { cacheSuite } from '@leyyo/cache/testing/suite';
+import { cacheSuite } from '@leyyo/cache-testing';
 import { CacheRedis, CacheRedisConfig } from '@leyyo/cache-redis';
 
 // Runs against a real server when CACHE_REDIS_URL is set (locally ly-redis); skipped

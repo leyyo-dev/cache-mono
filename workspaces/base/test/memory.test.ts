@@ -1,4 +1,4 @@
 import { CacheMemory } from '@leyyo/cache/testing';
-import { cacheSuite } from '@leyyo/cache/testing/suite';
+import { cacheSuite } from '@leyyo/cache-testing';
 
 cacheSuite(2, (prefix) => CacheMemory.create(prefix).configure({ prefix }).attach());

@@ -67,7 +67,7 @@ await main.retire('order:1', revision, 600); // after the record changed in the 
   `CACHE_{DRIVER}_PREFIX`) set one.
 - Values are strings; serializing is the caller's job.
 - `@leyyo/cache/testing` has `CacheMemory` (for tests of code that uses a cache:
-  `CacheMemory.create().configure({}).attach()`) and `cacheSuite` (of `@leyyo/cache/testing/suite`), the tests every driver passes.
+  `CacheMemory.create().configure({}).attach()`) and `cacheSuite` (of `@leyyo/cache-testing`), the tests every driver passes.
 
 ## Setup
 

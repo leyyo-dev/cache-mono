@@ -212,7 +212,7 @@ must behave alike.
 **In NestJS.** cache-manager's memory store, which has no revision or link semantics.
 
 **What Leyyo offers.** `CacheMemory` of `@leyyo/cache/testing` implements the whole API;
-`cacheSuite` (of `@leyyo/cache/testing/suite`) is the tests every driver passes, run when its server is set (`CACHE_REDIS_URL`,
+`cacheSuite` (of `@leyyo/cache-testing`) is the tests every driver passes, run when its server is set (`CACHE_REDIS_URL`,
 `CACHE_IOREDIS_URL`, `CACHE_MEMCACHED_SERVER`).
 
 **What it brings.**
