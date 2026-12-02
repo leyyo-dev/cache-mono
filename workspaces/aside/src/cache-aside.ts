@@ -183,6 +183,11 @@ const CACHE_FAILURES = [
   CacheServerError,
 ] as const;
 
+/** A read of the cache server running; a `forget` of its id overtakes it. */
+interface CacheRead {
+  isOvertaken: boolean;
+}
+
 /**
  * Cache-aside with negative entries (the `cas` rule) for one kind of value: a read takes the
  * cache first, then its entry of "not found", then the loader, and keeps what the loader
@@ -226,6 +231,11 @@ export class CacheAside<T> {
   private readonly _linkFlights = new Map<string, Promise<T | undefined>>();
   /** The local layer, least recently read first (a `Map` keeps the order of insertion). */
   private readonly _local = new Map<string, LocalEntry<T>>();
+  /**
+   * The reads of the cache server running, by id: a `forget` of the id marks them overtaken, so
+   * the old value they bring is answered but never kept in the local layer.
+   */
+  private readonly _cacheReads = new Map<string, Set<CacheRead>>();
   private readonly _maxLocal: number;
   /** Stops hearing the broadcast topic; set while it is heard. */
   private _unneed: (() => void) | undefined;
@@ -316,10 +326,19 @@ export class CacheAside<T> {
     }
     const connection = this._connection();
     const key = this._key(id);
-    const cached = connection === undefined ? undefined : await this._get(connection, key);
+    const [reading] = this._startCacheReads([id]);
+    let cached: string | undefined;
+    try {
+      cached = connection === undefined ? undefined : await this._get(connection, key);
+    } finally {
+      this._endCacheReads([id], [reading]);
+    }
     const decoded = cached === undefined ? undefined : this._decode(key, cached);
     if (decoded !== undefined) {
-      this._keepLocal(id, decoded.value);
+      // A `forget` during the read: the value may be old; answered, not kept.
+      if (reading?.isOvertaken !== true) {
+        this._keepLocal(id, decoded.value);
+      }
       return decoded.value;
     }
     return this._loadOne(connection, id, load);
@@ -342,13 +361,19 @@ export class CacheAside<T> {
         result.set(id, local.value);
       }
     }
-    const cached =
-      connection === undefined
-        ? unique.map(() => undefined)
-        : await this._getMany(
-            connection,
-            unique.map((id) => this._key(id)),
-          );
+    const readings = this._startCacheReads(unique);
+    let cached: (string | undefined)[];
+    try {
+      cached =
+        connection === undefined
+          ? unique.map(() => undefined)
+          : await this._getMany(
+              connection,
+              unique.map((id) => this._key(id)),
+            );
+    } finally {
+      this._endCacheReads(unique, readings);
+    }
     const waiting: Promise<void>[] = [];
     const rest: string[] = [];
     unique.forEach((id, index) => {
@@ -357,7 +382,10 @@ export class CacheAside<T> {
       const decoded = value === undefined ? undefined : this._decode(this._key(id), value);
       const running = this._flights.get(id);
       if (decoded !== undefined) {
-        this._keepLocal(id, decoded.value);
+        // A `forget` during the read: the value may be old; answered, not kept.
+        if (readings[index]?.isOvertaken !== true) {
+          this._keepLocal(id, decoded.value);
+        }
         result.set(id, decoded.value);
       } else if (running !== undefined) {
         waiting.push(
@@ -830,12 +858,53 @@ export class CacheAside<T> {
     }
   }
 
-  /** Drops ids from the local layer and from the loads running, so the next read loads again. */
+  /**
+   * Drops ids from the local layer and from the loads running, so the next read loads again; the
+   * reads of the cache server running for them are overtaken.
+   */
   private _forgetLocal(ids: readonly string[]): void {
     for (const id of ids) {
       this._local.delete(id);
       this._flights.delete(id);
+      for (const reading of this._cacheReads.get(id) ?? []) {
+        reading.isOvertaken = true;
+      }
     }
+  }
+
+  /** Registers a read of the cache server for each id; none without a local layer. */
+  private _startCacheReads(ids: readonly string[]): (CacheRead | undefined)[] {
+    if (this._maxLocal === 0) {
+      return ids.map(() => undefined);
+    }
+    return ids.map((id) => {
+      const reading: CacheRead = { isOvertaken: false };
+      const running = this._cacheReads.get(id);
+      if (running === undefined) {
+        this._cacheReads.set(id, new Set([reading]));
+      } else {
+        running.add(reading);
+      }
+      return reading;
+    });
+  }
+
+  /** Removes the reads of `_startCacheReads` once the cache answered. */
+  private _endCacheReads(
+    ids: readonly string[],
+    readings: readonly (CacheRead | undefined)[],
+  ): void {
+    ids.forEach((id, index) => {
+      const reading = readings[index];
+      const running = this._cacheReads.get(id);
+      if (reading === undefined || running === undefined) {
+        return;
+      }
+      running.delete(reading);
+      if (running.size === 0) {
+        this._cacheReads.delete(id);
+      }
+    });
   }
 
   /**

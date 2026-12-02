@@ -147,7 +147,8 @@ await snapshots.forget([`${org}:${user}`]); // this pod at once, the others when
 ```
 
 - A `forget` during a load keeps that load's answer out of the local layer; the next read loads
-  again.
+  again. A read of the cache server that a `forget` overtakes answers the value it brought but
+  never keeps it in the local layer either; the next read asks the cache again.
 - A publish that fails is logged; the other pods keep their copies until their TTL.
 - `broadcast` needs `local` (a cache server is shared already), and links need a cache.
 - A cache-aside made for a while (a test, one per tenant) calls `close()` when it is done: it

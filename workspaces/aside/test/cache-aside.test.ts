@@ -731,6 +731,49 @@ describe('local layer', () => {
     testMatch.same(s.loads, ['1', '1', '1', '1']);
   });
 
+  test('[cache-t166] a read of the cache that a forget overtakes keeps its old value out of the local layer', async () => {
+    const memory = await open();
+    let version = 1;
+    const load = (id: string): Promise<{ id: string; version: number }> =>
+      Promise.resolve({ id, version });
+    // Another pod (no local layer) put version 1 into the cache.
+    await new CacheAside<{ id: string; version: number }>({ name: 'versioned', load }).read('1');
+    const products = new CacheAside<{ id: string; version: number }>({
+      name: 'versioned',
+      load,
+      local: { maxEntries: 10 },
+    });
+    // The cache answers version 1, then the answer waits until the forget is done (the memory
+    // cache reads several keys one by one too).
+    const target = memory as unknown as Record<
+      string,
+      (key: string) => Promise<string | undefined>
+    >;
+    const readOne = target['readOne']?.bind(memory);
+    assert.ok(readOne !== undefined);
+    const gates: (() => void)[] = [];
+    target['readOne'] = async (key: string) => {
+      const text = await readOne(key);
+      await new Promise<void>((resolve) => gates.push(resolve));
+      return text;
+    };
+    const single = products.read('1');
+    const many = products.readMany(['1']);
+    await testTool.settle();
+    assert.equal(gates.length, 2);
+    version = 2;
+    await products.forget(['1']);
+    gates.forEach((g) => {
+      g();
+    });
+    // Both reads started before the forget: they answer what the cache had.
+    assert.equal((await single)?.version, 1);
+    assert.equal((await many).get('1')?.version, 1);
+    target['readOne'] = readOne;
+    // The local layer did not keep it: the next read misses the cache (retired) and loads.
+    assert.equal((await products.read('1'))?.version, 2);
+  });
+
   test('[cache-t150] the layers are checked together when a cache-aside is made', () => {
     const s = source();
     const keyOf = (work: () => unknown): string | undefined =>
