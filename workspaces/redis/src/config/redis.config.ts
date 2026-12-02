@@ -1,4 +1,11 @@
-import { Config, Field, Sealed, Secret } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Sealed,
+  Secret,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import { CACHE_DEFAULT_COMMAND_TIMEOUT_MS, type CacheOptions } from '@leyyo/cache';
 
 /** The FQN of `CacheRedisConfig`, its token in `.configure(...)`. */
@@ -6,8 +13,15 @@ export const CACHE_REDIS_CONFIG = 'leyyo.cache.redis.CacheRedisConfig';
 
 /** The options of a Redis cache connection. */
 export interface CacheRedisOptions extends CacheOptions {
-  /** `redis://user:password@host:6379/0`. */
+  /** `rediss://user:password@host:6379/0` (`redis://` on loopback only, or with `insecure`). */
   readonly url: string;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback the
+   * `url` must be `rediss://` with the certificate verified unless the connection has
+   * `insecure: { reason }`, which lets `redis://` or `rejectUnauthorized: false` through.
+   * The reason is required in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }
 
 /**
@@ -17,7 +31,7 @@ export interface CacheRedisOptions extends CacheOptions {
  */
 @Config(CACHE_REDIS_CONFIG, { prefix: 'CACHE_REDIS', onDemand: true })
 export class CacheRedisConfig implements CacheRedisOptions {
-  /** `CACHE_REDIS_URL`: `redis://user:password@host:6379/0`. */
+  /** `CACHE_REDIS_URL`: `rediss://user:password@host:6379/0`. */
   @Field('leyyo.core.PlainText') @Secret() @Sealed() url!: string;
   /** `CACHE_REDIS_PREFIX`: the prefix of every key; the service name when missing. */
   @Field('leyyo.core.PlainText | undefined') @Sealed() prefix: string | undefined;
@@ -31,4 +45,6 @@ export class CacheRedisConfig implements CacheRedisOptions {
    * command). `CACHE_EAGER` wins over it.
    */
   @Field('boolean | undefined') eager: boolean | undefined;
+  /** `CACHE_REDIS_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
 }

@@ -1,4 +1,4 @@
-import { closing, DeveloperError, logger } from '@leyyo/core';
+import { closing, DeveloperError, logger, transportPolicy, type TransportTls } from '@leyyo/core';
 import {
   CacheBase,
   CacheTopologySetup,
@@ -152,6 +152,19 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
     super('redis', name, settings, library, topology);
     this._library = library ?? {};
     this._singleServer = singleServer;
+    // Options given in code are checked at attach; a config section when it is read.
+    if ('options' in settings) {
+      this._checkTransport(settings.options);
+    }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: CacheRedisOptions): CacheRedisOptions {
+    this._checkTransport(values);
+    return values;
   }
 
   /**
@@ -199,6 +212,36 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
     }
     const client = await this._connect(url);
     this._client = client;
+  }
+
+  /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): off loopback it
+   * goes over `rediss://` with the certificate verified (`AUTH` sends the password as it is),
+   * unless it has an exception (`insecure`).
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(options: CacheRedisOptions): void {
+    const socket = this._library.socket as
+      { readonly tls?: boolean; readonly rejectUnauthorized?: boolean } | undefined;
+    const isTls = /^rediss:/i.test(options.url) || socket?.tls === true;
+    const tls: TransportTls = !isTls
+      ? 'none'
+      : socket?.rejectUnauthorized === false
+        ? 'unverified'
+        : 'verified';
+    transportPolicy.check({
+      kind: 'redis',
+      name: this.name,
+      address: options.url,
+      tls,
+      hasCredentials:
+        /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*@/i.test(options.url) ||
+        this._library.password !== undefined ||
+        this._library.credentialsProvider !== undefined,
+      insecure: options.insecure,
+      setting:
+        'CACHE_REDIS_URL (rediss://; a private CA: .native({ socket: { tls: true, ca } })), or CACHE_REDIS_INSECURE_REASON',
+    });
   }
 
   /**

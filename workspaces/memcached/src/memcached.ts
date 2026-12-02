@@ -1,4 +1,4 @@
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, transportPolicy, type TransportTls } from '@leyyo/core';
 import {
   CacheBase,
   CacheConflictError,
@@ -87,6 +87,41 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
   ) {
     super('memcached', name, settings, library);
     this._library = library ?? {};
+    // Options given in code are checked at attach; a config section when it is read.
+    if ('options' in settings) {
+      this._checkTransport(settings.options);
+    }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: CacheMemcachedOptions): CacheMemcachedOptions {
+    this._checkTransport(values);
+    return values;
+  }
+
+  /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): off loopback it
+   * goes with TLS (`tls` of `.native(...)`) and the certificate verified, unless it has an exception
+   * (`insecure`). memcache-client has no SASL, so the connection carries no credentials.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(options: CacheMemcachedOptions): void {
+    const own = this._library.tls;
+    const tls: TransportTls =
+      own === undefined ? 'none' : own.rejectUnauthorized === false ? 'unverified' : 'verified';
+    transportPolicy.check({
+      kind: 'memcached',
+      name: this.name,
+      address: options.server,
+      tls,
+      hasCredentials: false,
+      insecure: options.insecure,
+      setting:
+        'the tls of .native(...) (a private CA: tls: { ca }), or CACHE_MEMCACHED_INSECURE_REASON',
+    });
   }
 
   /**

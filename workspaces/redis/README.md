@@ -62,12 +62,26 @@ A connection opens on its first command (see "When a connection opens" of `@leyy
 config is still read and checked at start. `CACHE_REDIS_EAGER=true` (or `eager: true`) opens it at
 start, and `CACHE_EAGER` wins over both. `.native` before the open throws `leyyo.cache.not-open`.
 
-| Key                              | Field                                               |
-| -------------------------------- | --------------------------------------------------- |
-| `CACHE_REDIS_URL`                | `url`, `redis://user:password@host:6379/0` (secret) |
-| `CACHE_REDIS_PREFIX`             | `prefix`; the service name when missing             |
-| `CACHE_REDIS_COMMAND_TIMEOUT_MS` | `commandTimeoutMs`; 2000, `0` for no limit          |
-| `CACHE_REDIS_EAGER`              | `eager`; opens at start, off when missing           |
+| Key                              | Field                                                      |
+| -------------------------------- | ---------------------------------------------------------- |
+| `CACHE_REDIS_URL`                | `url`, `rediss://user:password@host:6379/0` (secret)       |
+| `CACHE_REDIS_PREFIX`             | `prefix`; the service name when missing                    |
+| `CACHE_REDIS_COMMAND_TIMEOUT_MS` | `commandTimeoutMs`; 2000, `0` for no limit                 |
+| `CACHE_REDIS_EAGER`              | `eager`; opens at start, off when missing                  |
+| `CACHE_REDIS_INSECURE_REASON`    | `insecure.reason`; the exception from the transport policy |
+
+**Behaviour change (2026-12-02, common-1660):** off loopback the connection must be protected by
+TLS with the server's certificate verified, in every environment, through the transport policy of
+`@leyyo/core` (`transportPolicy`). Before, `redis://` addresses (with `AUTH` and its password in plain text) went as they were.
+
+- Off loopback, a `redis://` URL, or `rediss://` with `.native({ socket: { rejectUnauthorized: false } })`, is refused at attach (or when the config is read, at start) with
+  `leyyo.core.transport.refused`. On loopback (`localhost`, `127.0.0.1`, `::1`) nothing changes.
+- Fix: use `rediss://` and give a private CA as `.native({ socket: { tls: true, ca } })`, never `rejectUnauthorized: false`. Only when something else protects the path (a service mesh doing mTLS, a server on a
+  closed network), give the connection an exception with its reason,
+  `.configure({ ..., insecure: { reason: 'mTLS by the mesh' } })` or `CACHE_REDIS_INSECURE_REASON`, or
+  trust the network of the deployment (`TRANSPORT_TRUSTED_HOSTS`). The reason is required in
+  `staging` and `production`; every exception is warned about once and listed in the health output
+  (`transport-exceptions`).
 
 - `CACHE_REDIS_COMMAND_TIMEOUT_MS` (`commandTimeoutMs`, 2000 by default, `0` for no limit) bounds
   every command: one without an answer by then fails with `CacheTimeoutError` (504), which leaves
@@ -135,6 +149,7 @@ not span the shards of a Redis Cluster, and a proxy does not pass them.
 | `CACHE_REDIS_PREFIX`             | text \| undefined    | (optional) |        |         |
 | `CACHE_REDIS_COMMAND_TIMEOUT_MS` | integer              | `2000`     |        |         |
 | `CACHE_REDIS_EAGER`              | boolean \| undefined | (optional) |        |         |
+| `CACHE_REDIS_INSECURE_REASON`    | text \| undefined    | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 

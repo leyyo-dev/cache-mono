@@ -1,4 +1,4 @@
-import { DeveloperError, logger } from '@leyyo/core';
+import { DeveloperError, logger, transportPolicy, type TransportTls } from '@leyyo/core';
 import {
   CacheBase,
   CacheTopologySetup,
@@ -78,6 +78,19 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
   ) {
     super('ioredis', name, settings, library, topology);
     this._library = library ?? {};
+    // Options given in code are checked at attach; a config section when it is read.
+    if ('options' in settings) {
+      this._checkTransport(settings.options);
+    }
+  }
+
+  /**
+   * The options of the config, checked by the transport policy when they are read.
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  protected override toOptions(values: CacheIoredisOptions): CacheIoredisOptions {
+    this._checkTransport(values);
+    return values;
   }
 
   /**
@@ -162,6 +175,34 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
       client.disconnect();
       throw e;
     }
+  }
+
+  /**
+   * Reports the connection to the transport policy of `@leyyo/core` (common-1660): off loopback it
+   * goes over `rediss://` (or `tls` of `.native(...)`) with the certificate verified (`AUTH` sends
+   * the password as it is), unless it has an exception (`insecure`).
+   * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
+   */
+  private _checkTransport(options: CacheIoredisOptions): void {
+    const own = this._library.tls;
+    const isTls = /^rediss:/i.test(options.url) || own !== undefined;
+    const tls: TransportTls = !isTls
+      ? 'none'
+      : own?.rejectUnauthorized === false
+        ? 'unverified'
+        : 'verified';
+    transportPolicy.check({
+      kind: 'redis',
+      name: this.name,
+      address: options.url,
+      tls,
+      hasCredentials:
+        /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*@/i.test(options.url) ||
+        this._library.password !== undefined,
+      insecure: options.insecure,
+      setting:
+        'CACHE_IOREDIS_URL (rediss://; a private CA: .native({ tls: { ca } })), or CACHE_IOREDIS_INSECURE_REASON',
+    });
   }
 
   /**

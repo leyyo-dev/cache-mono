@@ -58,14 +58,14 @@ describe('single server', () => {
   });
 
   test('[cache-t130] a cache connection set up as a cluster or a proxy is not shared', async () => {
-    const plain = CacheRedis.create('single-plain').configure({ url: 'redis://x' }).attach();
+    const plain = CacheRedis.create('single-plain').configure({ url: 'rediss://x' }).attach();
     redisSingleServer.assertShareable(plain, user);
     const cluster = CacheRedis.create('single-cluster')
-      .configure({ url: 'redis://x' })
+      .configure({ url: 'rediss://x' })
       .cluster()
       .attach();
     const proxy = CacheRedis.create('single-proxy')
-      .configure({ url: 'redis://x' })
+      .configure({ url: 'rediss://x' })
       .proxy()
       .attach();
     testMatch.like(
@@ -124,13 +124,13 @@ describe.skipIf(Object.values(servers).some((u) => u === undefined))('single ser
 describe('the server of a cache connection', () => {
   test('[cache-t132] .singleServer(...) excludes .cluster() and .proxy()', () => {
     const setup = CacheRedis.create('single-only')
-      .configure({ url: 'redis://x' })
+      .configure({ url: 'rediss://x' })
       .singleServer(user);
     assert.equal(
       testTool.codeOf(() => setup.cluster()),
       'leyyo.cache.topology-repeated',
     );
-    const proxied = CacheRedis.create('single-proxied').configure({ url: 'redis://x' }).proxy();
+    const proxied = CacheRedis.create('single-proxied').configure({ url: 'rediss://x' }).proxy();
     assert.equal(
       testTool.codeOf(() => proxied.singleServer(user)),
       'leyyo.cache.topology-repeated',

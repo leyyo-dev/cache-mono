@@ -1,4 +1,10 @@
-import { Config, Field, Sealed } from '@leyyo/core';
+import {
+  Config,
+  Field,
+  Sealed,
+  TransportInsecureConfig,
+  type TransportInsecure,
+} from '@leyyo/core';
 import { CACHE_DEFAULT_COMMAND_TIMEOUT_MS, type CacheOptions } from '@leyyo/cache';
 
 /** The FQN of `CacheMemcachedConfig`, its token in `.configure(...)`. */
@@ -8,6 +14,13 @@ export const CACHE_MEMCACHED_CONFIG = 'leyyo.cache.memcached.CacheMemcachedConfi
 export interface CacheMemcachedOptions extends CacheOptions {
   /** `host:port`. */
   readonly server: string;
+  /**
+   * The exception from the transport policy of `@leyyo/core` (common-1660): off loopback the
+   * connection goes with TLS and the certificate verified (`.native({ tls: { ca } })`) unless it
+   * has `insecure: { reason }`, which lets a plain or unverified connection through.
+   * The reason is required in `staging` and `production`.
+   */
+  readonly insecure?: TransportInsecure | undefined;
 }
 
 /**
@@ -31,4 +44,6 @@ export class CacheMemcachedConfig implements CacheMemcachedOptions {
    * command). `CACHE_EAGER` wins over it.
    */
   @Field('boolean | undefined') eager: boolean | undefined;
+  /** `CACHE_MEMCACHED_INSECURE_REASON`: the exception from the transport policy, with its reason. */
+  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
 }

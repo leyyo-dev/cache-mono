@@ -56,7 +56,7 @@ import { CACHE_MEMCACHED_CONFIG, CacheMemcached } from '@leyyo/cache-memcached';
 CacheMemcached.configure(CACHE_MEMCACHED_CONFIG); // CACHE_MEMCACHED_SERVER
 CacheMemcached.create('pages')
   .configure({ server: 'cache-1:11211', prefix: 'web' })
-  .native({ tls: {} }) // the options of memcache-client
+  .native({ tls: {} }) // the options of memcache-client: TLS, the certificate verified
   .attach();
 ```
 
@@ -65,12 +65,26 @@ config is still read and checked at start. `CACHE_MEMCACHED_EAGER=true` (or `eag
 at start, and `CACHE_EAGER` wins over both. `.native` before the open throws
 `leyyo.cache.not-open`.
 
-| Key                                  | Field                                      |
-| ------------------------------------ | ------------------------------------------ |
-| `CACHE_MEMCACHED_SERVER`             | `server`, `host:port`                      |
-| `CACHE_MEMCACHED_PREFIX`             | `prefix`; the service name when missing    |
-| `CACHE_MEMCACHED_COMMAND_TIMEOUT_MS` | `commandTimeoutMs`; 2000, `0` for no limit |
-| `CACHE_MEMCACHED_EAGER`              | `eager`; opens at start, off when missing  |
+| Key                                  | Field                                                      |
+| ------------------------------------ | ---------------------------------------------------------- |
+| `CACHE_MEMCACHED_SERVER`             | `server`, `host:port`                                      |
+| `CACHE_MEMCACHED_PREFIX`             | `prefix`; the service name when missing                    |
+| `CACHE_MEMCACHED_COMMAND_TIMEOUT_MS` | `commandTimeoutMs`; 2000, `0` for no limit                 |
+| `CACHE_MEMCACHED_EAGER`              | `eager`; opens at start, off when missing                  |
+| `CACHE_MEMCACHED_INSECURE_REASON`    | `insecure.reason`; the exception from the transport policy |
+
+**Behaviour change (2026-12-02, common-1660):** off loopback the connection must be protected by
+TLS with the server's certificate verified, in every environment, through the transport policy of
+`@leyyo/core` (`transportPolicy`). Before, plain connections went as they were.
+
+- Off loopback, a server without `tls` in `.native(...)`, or with `tls: { rejectUnauthorized: false }`, is refused at attach (or when the config is read, at start) with
+  `leyyo.core.transport.refused`. On loopback (`localhost`, `127.0.0.1`, `::1`) nothing changes.
+- Fix: turn TLS on at the server and give `.native({ tls: {} })`, a private CA as `tls: { ca }`, never `rejectUnauthorized: false`. Only when something else protects the path (a service mesh doing mTLS, a server on a
+  closed network), give the connection an exception with its reason,
+  `.configure({ ..., insecure: { reason: 'mTLS by the mesh' } })` or `CACHE_MEMCACHED_INSECURE_REASON`, or
+  trust the network of the deployment (`TRANSPORT_TRUSTED_HOSTS`). The reason is required in
+  `staging` and `production`; every exception is warned about once and listed in the health output
+  (`transport-exceptions`).
 
 - `CACHE_MEMCACHED_COMMAND_TIMEOUT_MS` (`commandTimeoutMs`, 2000 by default, `0` for no limit)
   bounds every command: one without an answer by then fails with `CacheTimeoutError` (504), which
@@ -96,7 +110,8 @@ at start, and `CACHE_EAGER` wins over both. `.native` before the open throws
   are a `DeveloperError` (`leyyo.cache.memcached.invalid-key`). A TTL above 30 days is sent as a
   Unix time, as Memcached expects. Values are at most the server's item size (1 MB by default).
 - Text another client wrote under the same keys reads as missing.
-- memcache-client has no SASL; reach the server over a private network, with `tls` when needed.
+- memcache-client has no SASL; off loopback the connection needs `tls` (or an exception, see
+  the behaviour change above).
 - `tslib` is a dependency because `memcache-parser`, which memcache-client uses, requires it
   without declaring it.
 
@@ -110,6 +125,7 @@ at start, and `CACHE_EAGER` wins over both. `.native` before the open throws
 | `CACHE_MEMCACHED_PREFIX`             | text \| undefined    | (optional) |        |         |
 | `CACHE_MEMCACHED_COMMAND_TIMEOUT_MS` | integer              | `2000`     |        |         |
 | `CACHE_MEMCACHED_EAGER`              | boolean \| undefined | (optional) |        |         |
+| `CACHE_MEMCACHED_INSECURE_REASON`    | text \| undefined    | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix.
 
