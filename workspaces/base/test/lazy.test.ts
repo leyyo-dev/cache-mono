@@ -42,8 +42,10 @@ class CountingMemory extends FlakyMemory {
 
 @Config('cache.test.LazyMemoryConfig', { prefix: 'CACHE_LAZY_MEMORY', onDemand: true })
 class LazyMemoryConfig implements CacheOptions {
-  @Field('leyyo.core.PlainText') prefix!: string;
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('leyyo.core.PlainText')
+  prefix!: string;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }
 
 /** A memory cache that reads `CACHE_LAZY_MEMORY_*`, like a driver with a config class. */

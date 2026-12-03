@@ -32,19 +32,28 @@ export interface CacheRedisOptions extends CacheOptions {
 @Config(CACHE_REDIS_CONFIG, { prefix: 'CACHE_REDIS', onDemand: true })
 export class CacheRedisConfig implements CacheRedisOptions {
   /** `CACHE_REDIS_URL`: `rediss://user:password@host:6379/0`. */
-  @Field('leyyo.core.PlainText') @Secret() @Sealed() url!: string;
+  @Field('leyyo.core.PlainText')
+  @Secret()
+  @Sealed()
+  url!: string;
   /** `CACHE_REDIS_PREFIX`: the prefix of every key; the service name when missing. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() prefix: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  prefix: string | undefined;
   /**
    * `CACHE_REDIS_COMMAND_TIMEOUT_MS`: the longest wait for one command, 2000 by default; `0`
    * waits without a limit. A tuning field: not sealed.
    */
-  @Field('leyyo.core.Integer') commandTimeoutMs = CACHE_DEFAULT_COMMAND_TIMEOUT_MS;
+  @Field('leyyo.core.Integer')
+  commandTimeoutMs = CACHE_DEFAULT_COMMAND_TIMEOUT_MS;
   /**
    * `CACHE_REDIS_EAGER`: the connection opens at start; off when missing (it opens on its first
    * command). `CACHE_EAGER` wins over it.
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
   /** `CACHE_REDIS_INSECURE_REASON`: the exception from the transport policy, with its reason. */
-  @Field(TransportInsecureConfig) @Sealed() insecure!: TransportInsecureConfig;
+  @Field(TransportInsecureConfig)
+  @Sealed()
+  insecure!: TransportInsecureConfig;
 }

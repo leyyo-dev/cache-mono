@@ -23,7 +23,8 @@ afterEach(async () => {
 
 @Config('cache.test.ScopedMemoryConfig', { prefix: 'CACHE_SCOPED_MEMORY', onDemand: true })
 class ScopedMemoryConfig implements CacheOptions {
-  @Field('leyyo.core.PlainText') prefix!: string;
+  @Field('leyyo.core.PlainText')
+  prefix!: string;
 }
 
 /**
@@ -75,8 +76,10 @@ class EdgeMemory extends CacheMemory {
 
 @Config('cache.test.EdgeMemoryConfig', { prefix: 'CACHE_EDGE_MEMORY', onDemand: true })
 class EdgeMemoryConfig implements CacheOptions {
-  @Field('leyyo.core.PlainText') prefix!: string;
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('leyyo.core.PlainText')
+  prefix!: string;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }
 
 /** A memory cache per request whose config may ask to open at start (`CACHE_EDGE_MEMORY_EAGER`). */

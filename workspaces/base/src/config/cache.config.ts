@@ -15,5 +15,6 @@ export class CacheConfig {
    * `eager` decides (off by default, on for the memory cache: a connection opens on its first
    * command).
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }
