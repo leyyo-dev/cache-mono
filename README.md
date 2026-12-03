@@ -43,7 +43,7 @@ workspace versions on its own.
 
 A driver loads its library (node-redis, ioredis, memcache-client) only when its connection opens,
 and re-exports it only from its `/sdk` entry (`@leyyo/cache-redis/sdk`, ...), never from its main
-one.
+one (cache-t158, cache-t176, cache-t177, cache-t178).
 
 ## Commands
 

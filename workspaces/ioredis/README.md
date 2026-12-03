@@ -102,11 +102,12 @@ TLS with the server's certificate verified, in every environment, through the tr
   connection itself), `enableOfflineQueue: false` and `keyPrefix` (the prefix comes from the
   options); given ones are ignored with a warning.
 - Commands fail at once while the connection is down; the driver turns them into
-  `CacheUnavailableError`. An error reply of the server never marks the connection down: a limit
-  (`OOM`, `BUSY`, `LOADING`, `TRYAGAIN`, too many clients) is `CacheQuotaError` (429), any other
-  reply (`WRONGTYPE`, `READONLY`, `MISCONF`, ...) `CacheServerError`. ioredis reconnects on its own.
-- A lost connection is logged once (`cache connection lost, reconnecting`) and once when it is
-  back (`cache connection is back`), never per failed try or per command. Calls made on the
+  `CacheUnavailableError`. An error reply of the server never marks the connection down (cache-t86,
+  cache-t92): a limit (`OOM`, `BUSY`, `LOADING`, `TRYAGAIN`, too many clients) is `CacheQuotaError`
+  (429), any other reply (`WRONGTYPE`, `READONLY`, `MISCONF`, ...) `CacheServerError`. ioredis
+  reconnects on its own.
+- A lost connection is logged once (`cache connection lost, reconnecting`) and once when it is back
+  (`cache connection is back`), never per failed try or per command (cache-t182). Calls made on the
   client of `.native` are the application's own: it handles and logs their failures.
 - **Topology** (`topology` of the connection), said once in the setup:
 
@@ -117,7 +118,8 @@ TLS with the server's certificate verified, in every environment, through the tr
   | `.proxy()`   | servers behind a proxy that shares the keys (Twemproxy) | RESP2 without `HELLO`, `CLIENT SETINFO`, `INFO` or `QUIT`; never `MULTI` (a pipeline instead); the scripts of several keys take steps |
 
   A value and its revision (`setIfNewer`, `retire`) live in one key, so those scripts run as one
-  command everywhere. A value never starts with `\x01`, the mark of a value with its revision.
+  command everywhere. A value never starts with `\x01`, the mark of a value with its revision
+  (cache-t180).
 
 ## What the server is
 

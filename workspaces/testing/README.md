@@ -59,4 +59,4 @@ need no Vitest (memory drivers and helpers) stay in `@leyyo/cache/testing`.
 
 Types:
 
-- `CacheSuiteFactory`: opens a fresh connection; `prefix` is unique per call, so suites never see each other's keys on a shared server.
+- `CacheSuiteFactory`: opens a fresh connection; `prefix` (`suite-<pid>-<time>`) holds the process id and the time the suite was set up, so the suites of other processes keep their own keys on a shared server.

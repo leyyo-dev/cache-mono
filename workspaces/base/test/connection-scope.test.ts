@@ -73,6 +73,38 @@ class EdgeMemory extends CacheMemory {
   }
 }
 
+@Config('cache.test.EdgeMemoryConfig', { prefix: 'CACHE_EDGE_MEMORY', onDemand: true })
+class EdgeMemoryConfig implements CacheOptions {
+  @Field('leyyo.core.PlainText') prefix!: string;
+  @Field('boolean | undefined') eager: boolean | undefined;
+}
+
+/** A memory cache per request whose config may ask to open at start (`CACHE_EDGE_MEMORY_EAGER`). */
+class EdgeConfigMemory extends CacheMemory {
+  static edge(name?: string): CacheSetup<EdgeConfigMemory, CacheMemoryOptions, EdgeMemoryConfig> {
+    return new CacheSetup<EdgeConfigMemory, CacheMemoryOptions, EdgeMemoryConfig>(
+      name,
+      (settings, n) => new EdgeConfigMemory(n, settings),
+      EdgeMemoryConfig,
+    );
+  }
+
+  protected constructor(
+    name: string,
+    settings: CacheSettings<CacheMemoryOptions, EdgeMemoryConfig>,
+  ) {
+    super(name, settings);
+  }
+
+  protected override get connectionScopes(): readonly CacheConnectionScope[] {
+    return ['process', 'request'];
+  }
+
+  protected override toOptions(values: EdgeMemoryConfig): CacheMemoryOptions {
+    return { prefix: values.prefix, connectionScope: 'request', eager: values.eager };
+  }
+}
+
 describe('connection scope', () => {
   test('[cache-t160] a connection runs for the process; a driver without request refuses it at attach, or at start from a config; the lazy open stays', async () => {
     config.load({ sources: [testTool.source()] });
@@ -147,5 +179,18 @@ describe('connection scope', () => {
       'leyyo.cache.CacheConnectionScope'
     ];
     testMatch.same(Object.keys(texts ?? {}).sort(), [...CacheConnectionScopeItems].sort());
+  });
+
+  test('[cache-t183] the _EAGER key of a driver config on a connection per request fails the start with eager-request', async () => {
+    EdgeConfigMemory.edge().configure(EdgeMemoryConfig).attach();
+    config.load({
+      sources: [
+        testTool.source({ CACHE_EDGE_MEMORY_PREFIX: 'orders', CACHE_EDGE_MEMORY_EAGER: 'true' }),
+      ],
+    });
+    assert.equal(
+      await testTool.rejectionCodeOf(new CacheHost().connect()),
+      'leyyo.cache.eager-request',
+    );
   });
 });

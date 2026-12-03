@@ -5,8 +5,9 @@ import { DeveloperError } from '@leyyo/core';
 import { CacheUnavailableError, type CacheBase } from '@leyyo/cache';
 
 /**
- * Opens a fresh connection for the suite. `prefix` is unique per call, so suites never see each
- * other's keys on a shared server.
+ * Opens a fresh connection for the suite. `prefix` (`suite-<pid>-<time>`) holds the process id and
+ * the time the suite was set up, so the suites of other processes keep their own keys on a shared
+ * server.
  */
 export type CacheSuiteFactory = (prefix: string) => CacheBase | Promise<CacheBase>;
 

@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert';
 import { config, connections, testResets } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import { CacheHost, cache } from '@leyyo/cache';
+import * as driver from '@leyyo/cache-redis';
 import { CACHE_REDIS_CONFIG, CacheRedis } from '@leyyo/cache-redis';
 
 /** Whether node-redis was loaded, and how many clients it made (the probe of the server too). */
@@ -78,5 +79,17 @@ describe('a Redis connection opened on its first command', () => {
     assert.equal(eager.isConnected, true);
     assert.equal(library.clients, 4);
     await again.close();
+  });
+
+  test('[cache-t176] the main entry re-exports nothing of node-redis', () => {
+    const names = Object.keys(driver);
+    for (const name of [
+      'createClient',
+      'createCluster',
+      'ErrorReply',
+      'SocketClosedUnexpectedlyError',
+    ]) {
+      assert.equal(names.includes(name), false, name);
+    }
   });
 });

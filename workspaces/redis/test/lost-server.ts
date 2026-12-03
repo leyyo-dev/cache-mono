@@ -19,18 +19,24 @@ export class LostServer {
     });
   }
 
-  /** Starts a server on a free port. */
-  static async start(options: { silent?: boolean } = {}): Promise<LostServer> {
+  /** Starts a server on `port`, a free port without it. */
+  static async start(options: { silent?: boolean; port?: number } = {}): Promise<LostServer> {
     const server = new LostServer(options.silent === true);
-    await new Promise<void>((resolve) => server._server.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) =>
+      server._server.listen(options.port ?? 0, '127.0.0.1', resolve),
+    );
     return server;
+  }
+
+  /** The port of the server. */
+  get port(): number {
+    const address = this._server.address();
+    return typeof address === 'object' && address !== null ? address.port : 0;
   }
 
   /** The URL of the server. */
   get url(): string {
-    const address = this._server.address();
-    const port = typeof address === 'object' && address !== null ? address.port : 0;
-    return `redis://127.0.0.1:${String(port)}`;
+    return `redis://127.0.0.1:${String(this.port)}`;
   }
 
   /** How many sockets were opened. */

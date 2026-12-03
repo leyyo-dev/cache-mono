@@ -38,4 +38,27 @@ describe('hooks', () => {
     );
     testMatch.same(transport.sent[0]?.data, opened[0]);
   });
+
+  test('[cache-t179] a hook that never settles delays neither connect nor close', async () => {
+    const never = new Promise<void>(() => undefined);
+    cache.hook({ opened: () => never, closed: () => never });
+    cache.hook({
+      send: () => never,
+      request: <R>() => new Promise<R>(() => undefined),
+      consume: () => Promise.resolve(() => Promise.resolve()),
+    });
+    const item = CacheMemory.create('slow').configure({ prefix: 'app' }).attach();
+    const quick = (work: Promise<void>): Promise<string> =>
+      Promise.race([
+        work.then(() => 'done'),
+        new Promise<string>((resolve) =>
+          setTimeout(() => {
+            resolve('waiting');
+          }, 200),
+        ),
+      ]);
+    assert.equal(await quick(item.connect()), 'done');
+    assert.equal(item.isConnected, true);
+    assert.equal(await quick(item.close()), 'done');
+  });
 });
