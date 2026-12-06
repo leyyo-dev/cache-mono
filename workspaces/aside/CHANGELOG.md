@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.22 (2026-12-07)
+
+Raise the base floors of the drivers to the names they import
+
 ## 2.0.21 (2026-12-07)
 
 Bound the first cache open and pass its abort signal to the Redis drivers

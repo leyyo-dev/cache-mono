@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cache-aside",
-  "version": "2.0.21",
+  "version": "2.0.22",
   "description": "Cache-aside over a Leyyo cache: reads through the cache with negative entries, one load per key at a time, and the invalidation of writes",
   "keywords": [
     "leyyo",
@@ -56,7 +56,7 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/cache": "^2.0.0",
+    "@leyyo/cache": "^2.0.32",
     "@leyyo/core": "^2.0.168"
   },
   "devDependencies": {
