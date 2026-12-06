@@ -1,0 +1,8 @@
+{
+  "leyyo.cache.redis.CacheRedisConfig": "2.0.0",
+  "leyyo.cache.redis.CacheRedisConfig.commandTimeoutMs": "2.0.0",
+  "leyyo.cache.redis.CacheRedisConfig.eager": "2.0.0",
+  "leyyo.cache.redis.CacheRedisConfig.insecure": "2.0.0",
+  "leyyo.cache.redis.CacheRedisConfig.prefix": "2.0.0",
+  "leyyo.cache.redis.CacheRedisConfig.url": "2.0.0"
+}

@@ -2,6 +2,7 @@ import { closing, DeveloperError, logger, transportPolicy, type TransportTls } f
 import {
   CacheBase,
   CacheTopologySetup,
+  CacheUnavailableError,
   cacheRedisKit,
   type CacheErrorClass,
   type CacheSettings,
@@ -187,6 +188,8 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
     return client;
   }
 
+  protected override readonly canAbortOpen = true;
+
   /** Whether the client is ready for commands. */
   get isConnected(): boolean {
     return (this._cluster ?? this._client)?.isReady ?? false;
@@ -197,20 +200,21 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
    * node-redis on the first open.
    * @throws {ConfigLoadError} when the config of the connection is missing or wrong.
    */
-  protected async open(): Promise<void> {
+  protected async open(signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
     if ((this._cluster ?? this._client)?.isOpen === true) {
       return;
     }
     const { url } = this.resolved();
     this.warnOwned(this._library, ['url']);
     if (this.topology === 'cluster') {
-      this._cluster = await this._connectCluster(url);
+      this._cluster = await this._connectCluster(url, signal);
       return;
     }
     if (this.topology === 'standalone') {
-      await this._probe(url);
+      await this._probe(url, signal);
     }
-    const client = await this._connect(url);
+    const client = await this._connect(url, signal);
     this._client = client;
   }
 
@@ -248,8 +252,9 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
    * Creates and connects a client of one server (or of a proxy), within the connect timeout of
    * the socket plus the command timeout; a client that does not get ready by then is destroyed.
    */
-  private async _connect(url: string): Promise<RedisClient> {
+  private async _connect(url: string, signal?: AbortSignal): Promise<RedisClient> {
     const { createClient } = await redisLibrary.load();
+    signal?.throwIfAborted();
     const client = createClient({
       ...this._library,
       ...this._commandOptions(),
@@ -265,9 +270,13 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
       () => this._client === client,
     );
     try {
-      await this.timed('connect', () => client.connect(), this._connectTimeoutMs());
+      await this._withConnectSignal(signal, () =>
+        this.timed('connect', () => this._openSocket(client, signal), this._connectTimeoutMs()),
+      );
     } catch (e) {
-      client.destroy();
+      if (client.isOpen) {
+        client.destroy();
+      }
       throw e;
     }
     return client;
@@ -277,10 +286,11 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
    * Creates and connects a cluster client within the connect timeout; one that does not get ready
    * by then is destroyed. The URL of the options is the first node; every node takes the rest.
    */
-  private async _connectCluster(url: string): Promise<RedisClusterClient> {
+  private async _connectCluster(url: string, signal?: AbortSignal): Promise<RedisClusterClient> {
     const defaults: RedisClientOptions = { ...this._library };
     delete defaults.url;
     const { createCluster } = await redisLibrary.load();
+    signal?.throwIfAborted();
     const cluster = createCluster({
       rootNodes: [{ url }],
       defaults: { ...defaults, ...this._commandOptions(), disableOfflineQueue: true },
@@ -291,12 +301,65 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
       () => this._cluster === cluster,
     );
     try {
-      await this.timed('connect', () => cluster.connect(), this._connectTimeoutMs());
+      await this._withConnectSignal(signal, () =>
+        this.timed('connect', () => cluster.connect(), this._connectTimeoutMs()),
+      );
     } catch (e) {
-      cluster.destroy();
+      if (cluster.isOpen) {
+        cluster.destroy();
+      }
       throw e;
     }
     return cluster;
+  }
+
+  /** A TCP connect or reconnect that arrives after cancellation can still have a socket to destroy. */
+  private async _openSocket(client: RedisClient, signal: AbortSignal | undefined): Promise<void> {
+    if (signal === undefined) {
+      await client.connect();
+      return;
+    }
+    const guard = (): void => {
+      if (signal.aborted) {
+        client.destroy();
+      }
+    };
+    client.on('connect', guard);
+    try {
+      await client.connect();
+    } finally {
+      client.off('connect', guard);
+    }
+  }
+
+  /** Aborts the await so the caller can destroy the client or probe immediately. */
+  private async _withConnectSignal<T>(
+    signal: AbortSignal | undefined,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    if (signal === undefined) {
+      return work();
+    }
+    signal.throwIfAborted();
+    const aborted = Promise.withResolvers<never>();
+    const onAbort = (): void => {
+      const reason: unknown = signal.reason;
+      aborted.reject(
+        reason instanceof Error
+          ? reason
+          : new CacheUnavailableError({ cache: this.name, op: 'connect' }),
+      );
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      const pending = Promise.resolve().then(() => {
+        signal.throwIfAborted();
+        return work();
+      });
+      return await Promise.race([aborted.promise, pending]);
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
   }
 
   /**
@@ -409,8 +472,9 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
    * @throws {DeveloperError} `leyyo.cache.redis.not-single-server` with `.singleServer(...)`,
    * `leyyo.cache.redis.wrong-topology` otherwise, when the server is a cluster node or a proxy.
    */
-  private async _probe(url: string): Promise<void> {
+  private async _probe(url: string, signal?: AbortSignal): Promise<void> {
     const { createClient } = await redisLibrary.load();
+    signal?.throwIfAborted();
     const probe = createClient({
       ...this._library,
       url,
@@ -423,8 +487,11 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
     probe.on('error', () => undefined);
     let kind: RedisServerKind;
     try {
-      await this.timed('probe', () => probe.connect(), this._connectTimeoutMs());
-      kind = await this.timed('probe', () => redisSingleServer.kindOf(probe));
+      kind = await this._withConnectSignal(signal, async () => {
+        await this.timed('probe', () => this._openSocket(probe, signal), this._connectTimeoutMs());
+        signal?.throwIfAborted();
+        return this.timed('probe', () => redisSingleServer.kindOf(probe));
+      });
     } finally {
       if (probe.isOpen) {
         probe.destroy();

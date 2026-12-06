@@ -1,0 +1,8 @@
+{
+  "leyyo.cache.memcached.CacheMemcachedConfig": "2.0.0",
+  "leyyo.cache.memcached.CacheMemcachedConfig.commandTimeoutMs": "2.0.0",
+  "leyyo.cache.memcached.CacheMemcachedConfig.eager": "2.0.0",
+  "leyyo.cache.memcached.CacheMemcachedConfig.insecure": "2.0.0",
+  "leyyo.cache.memcached.CacheMemcachedConfig.prefix": "2.0.0",
+  "leyyo.cache.memcached.CacheMemcachedConfig.server": "2.0.0"
+}

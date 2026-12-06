@@ -1,0 +1,16 @@
+{
+  "leyyo.cache.CacheConfig": "2.0.0",
+  "leyyo.cache.CacheConfig.eager": "2.0.0",
+  "leyyo.cache.CacheConflictError": "2.0.0",
+  "leyyo.cache.CacheConnectionScope": "2.0.0",
+  "leyyo.cache.CacheConnectionScope#process": "2.0.0",
+  "leyyo.cache.CacheConnectionScope#request": "2.0.0",
+  "leyyo.cache.CacheQuotaError": "2.0.0",
+  "leyyo.cache.CacheServerError": "2.0.0",
+  "leyyo.cache.CacheTimeoutError": "2.0.0",
+  "leyyo.cache.CacheTopology": "2.0.0",
+  "leyyo.cache.CacheTopology#cluster": "2.0.0",
+  "leyyo.cache.CacheTopology#proxy": "2.0.0",
+  "leyyo.cache.CacheTopology#standalone": "2.0.0",
+  "leyyo.cache.CacheUnavailableError": "2.0.0"
+}

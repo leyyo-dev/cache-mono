@@ -50,7 +50,7 @@ export class CacheHost {
     return {
       area: 'cache',
       name: connection.name,
-      open: () => connection.connect(),
+      open: (signal?: AbortSignal) => connection.connect(signal),
       // A client that reconnects on its own counts as open; only an answer tells it is back.
       probe: () => connections.probe(connection),
       unavailable: () => new CacheUnavailableError({ cache: connection.name, op: 'down' }),

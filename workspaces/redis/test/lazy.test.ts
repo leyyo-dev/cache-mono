@@ -23,6 +23,7 @@ vi.mock('redis', () => {
         return isOpen;
       },
       on: () => undefined,
+      off: () => undefined,
       connect: () => {
         isOpen = true;
         return Promise.resolve();

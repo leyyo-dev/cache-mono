@@ -1,8 +1,8 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testTool } from '@leyyo/core/testing';
-import { config, ConfigLoadError, ServiceUnavailableError } from '@leyyo/core';
-import { cache, CacheTimeoutError } from '@leyyo/cache';
+import { config, ConfigLoadError, connections, ServiceUnavailableError } from '@leyyo/core';
+import { cache, CacheHost, CacheTimeoutError } from '@leyyo/cache';
 import {
   CACHE_REDIS_CONFIG,
   CacheRedis,
@@ -23,6 +23,7 @@ async function serverOf(options: { silent?: boolean } = {}): Promise<LostServer>
 afterEach(async () => {
   await Promise.all(cache.list().map((c) => c.close().catch(() => undefined)));
   await Promise.all(servers.splice(0).map((s) => s.stop()));
+  connections.$testReset();
   cache.$testReset();
   config.$testReset();
 });
@@ -113,6 +114,57 @@ describe('command timeout', () => {
     const startedAt = Date.now();
     await assert.rejects(redis.connect(), CacheTimeoutError);
     assert.ok(Date.now() - startedAt < 1500);
+  });
+
+  test('[cache-t184] the host forwards an open signal that destroys a stalled Redis socket', async () => {
+    const server = await serverOf({ silent: true });
+    const redis = CacheRedis.create('deadline')
+      .configure({ url: server.url, prefix: 't', commandTimeoutMs: 0 })
+      .attach();
+    const host = new CacheHost();
+    const start = vi.spyOn(connections, 'start');
+    const controller = new AbortController();
+    await host.connect();
+
+    try {
+      const spec = start.mock.calls[0]?.[0];
+      assert.ok(spec);
+      // The installed Core may predate the optional signal on ConnectionSpec.open.
+      const open: (signal?: AbortSignal) => Promise<void> = spec.open;
+      const denied = new ServiceUnavailableError({ cache: redis.name, op: 'open-timeout' });
+      const rejected = assert.rejects(open(controller.signal), (error) => error === denied);
+      await vi.waitFor(() => {
+        assert.equal(server.activeConnections, 1);
+      });
+
+      controller.abort(denied);
+      await rejected;
+      await vi.waitFor(() => {
+        assert.equal(server.activeConnections, 0);
+      });
+      assert.equal(redis.isConnected, false);
+    } finally {
+      controller.abort();
+      await host.close();
+      start.mockRestore();
+    }
+  });
+
+  test('[cache-t185] closing Redis interrupts a handshake even with driver deadlines disabled', async () => {
+    const server = await serverOf({ silent: true });
+    const redis = CacheRedis.create('shutdown')
+      .configure({ url: server.url, prefix: 't', commandTimeoutMs: 0 })
+      .attach();
+    const rejected = assert.rejects(redis.connect(), ServiceUnavailableError);
+    await vi.waitFor(() => {
+      assert.equal(server.activeConnections, 1);
+    });
+    await redis.close();
+    await rejected;
+    await vi.waitFor(() => {
+      assert.equal(server.activeConnections, 0);
+    });
+    assert.equal(redis.isConnected, false);
   });
 
   test('[cache-t141] 0 turns the timeout off', async () => {

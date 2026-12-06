@@ -1,5 +1,6 @@
 import {
   BaseError,
+  closing,
   config,
   type ConnectionDirection,
   connections,
@@ -186,6 +187,7 @@ export abstract class CacheBase<
   private _openedAt: number | undefined;
   /** The open in flight, so a second `connect` shares it and `close` waits for it. */
   private _connecting: Promise<void> | undefined;
+  private _connectAbort: AbortController | undefined;
   private _ownHooks: HookSet<CacheHook> | undefined;
 
   /**
@@ -455,28 +457,39 @@ export abstract class CacheBase<
    * Opens the connection: `CacheHost` calls it at bootstrap for an eager connection, else its first
    * command does, after the config is loaded. Once it is open, the hooks are told (`opened`), without waiting for them: the connection's own
    * (`.hook(...)` of its setup) when it has any, else those of `cache.hook(...)` and of every data
-   * source. A second call while one is in flight shares it.
+   * source. A second call while one is in flight shares it. The signal of the first call and
+   * connection shutdown can abort that attempt.
    * @throws {ConfigLoadError} when the config of the connection is missing or wrong, and what the
    * driver's library throws.
    */
-  async connect(): Promise<void> {
+  async connect(signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
     if (this._connecting !== undefined) {
       return this._connecting;
     }
-    const connecting = this._open();
+    const controller = new AbortController();
+    this._connectAbort = controller;
+    const openingSignal =
+      signal === undefined ? controller.signal : AbortSignal.any([signal, controller.signal]);
+    const connecting = this._open(openingSignal);
     this._connecting = connecting;
     try {
       await connecting;
     } finally {
       if (this._connecting === connecting) {
         this._connecting = undefined;
+        this._connectAbort = undefined;
       }
     }
   }
 
   /** Opens the library's connection, then tells the hooks once; `connect` keeps it in flight. */
-  private async _open(): Promise<void> {
-    await this.open();
+  private async _open(signal: AbortSignal): Promise<void> {
+    await this.open(signal);
+    if (signal.aborted) {
+      await closing.quietly(() => this.shut(), { area: 'cache', connection: this.name });
+      signal.throwIfAborted();
+    }
     if (this._openedAt !== undefined) {
       return;
     }
@@ -500,7 +513,10 @@ export abstract class CacheBase<
    */
   async close(): Promise<void> {
     if (this._connecting !== undefined) {
-      // Its failure belongs to the caller of `connect`; the driver's shut then finds nothing open.
+      if (this.canAbortOpen) {
+        this._connectAbort?.abort(new CacheUnavailableError({ cache: this.name, op: 'close' }));
+      }
+      // Its failure belongs to the caller of `connect`.
       await this._connecting.catch(() => undefined);
     }
     try {
@@ -526,7 +542,10 @@ export abstract class CacheBase<
    * library here (`await import(...)`, types with `import type`), so an application whose
    * connection never opens never loads it.
    */
-  protected abstract open(): Promise<void>;
+  protected abstract open(signal?: AbortSignal): Promise<void>;
+
+  /** Whether close can cancel the driver's in-flight open rather than waiting for its result. */
+  protected readonly canAbortOpen: boolean = false;
 
   /** Closes the connection of the driver's library; does nothing when it is closed. */
   protected abstract shut(): Promise<void>;

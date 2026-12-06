@@ -1,0 +1,8 @@
+{
+  "leyyo.cache.ioredis.CacheIoredisConfig": "2.0.0",
+  "leyyo.cache.ioredis.CacheIoredisConfig.commandTimeoutMs": "2.0.0",
+  "leyyo.cache.ioredis.CacheIoredisConfig.eager": "2.0.0",
+  "leyyo.cache.ioredis.CacheIoredisConfig.insecure": "2.0.0",
+  "leyyo.cache.ioredis.CacheIoredisConfig.prefix": "2.0.0",
+  "leyyo.cache.ioredis.CacheIoredisConfig.url": "2.0.0"
+}

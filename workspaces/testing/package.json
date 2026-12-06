@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cache-testing",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "description": "The shared tests of the cache packages of the Leyyo platform, on Vitest (cacheSuite): a dev dependency of their tests, never of production code",
   "keywords": [
     "leyyo",
@@ -33,7 +33,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=24"
@@ -56,11 +57,11 @@
   },
   "peerDependencies": {
     "@leyyo/cache": "^2.0.26",
-    "@leyyo/core": "^2.0.141",
+    "@leyyo/core": "^2.0.168",
     "vitest": "^5.0.0"
   },
   "devDependencies": {
     "@leyyo/cache": "*",
-    "@leyyo/core": "^2.0.141"
+    "@leyyo/core": "^2.0.168"
   }
 }
