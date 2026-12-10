@@ -44,6 +44,11 @@ export class LostServer {
     return this._sockets.size;
   }
 
+  /** How many sockets are still open. */
+  get activeConnections(): number {
+    return [...this._sockets].filter((socket) => !socket.destroyed).length;
+  }
+
   /** The sockets open now get no answer any more. */
   lose(): void {
     for (const socket of this._sockets) {

@@ -1,10 +1,11 @@
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, connections } from '@leyyo/core';
+import { config, connections, timeLimits } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   CACHE_DEFAULT_COMMAND_TIMEOUT_MS,
   cache,
+  CacheHost,
   CacheTimeoutError,
   CacheUnavailableError,
 } from '@leyyo/cache';
@@ -73,6 +74,171 @@ describe('range of the command timeout', () => {
       );
       assert.equal(code, undefined);
       cache.$testReset();
+    }
+  });
+});
+
+describe('closing cache connections', () => {
+  test('[cache-t186] a close against a stalled open cleans up the late client', async () => {
+    const memory = CacheMemory.create('late-open').configure({ prefix: 't' }).attach();
+    const driver = memory as unknown as { open(): Promise<void> };
+    const open = driver.open.bind(driver);
+    const entered = Promise.withResolvers<undefined>();
+    const gate = Promise.withResolvers<undefined>();
+    const delayed = vi.spyOn(driver, 'open').mockImplementationOnce(async () => {
+      entered.resolve(undefined);
+      await gate.promise;
+      await open();
+    });
+    const connecting = memory.connect().then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    await entered.promise;
+    const closing = memory.close(40);
+    try {
+      const exceeded = await timeLimits.outlasts(closing, 150);
+      gate.resolve(undefined);
+      await closing;
+      assert.equal(exceeded, false);
+      assert.ok((await connecting) instanceof CacheUnavailableError);
+      assert.equal(memory.isConnected, false);
+    } finally {
+      gate.resolve(undefined);
+      await closing;
+      delayed.mockRestore();
+    }
+  });
+
+  test('[cache-t189] a late open gets its own cleanup after a stalled shutdown', async () => {
+    const memory = CacheMemory.create('late-cleanup').configure({ prefix: 't' }).attach();
+    const driver = memory as unknown as { open(): Promise<void>; shut(): Promise<void> };
+    const open = driver.open.bind(driver);
+    const shut = driver.shut.bind(driver);
+    const opening = Promise.withResolvers<undefined>();
+    const shutdown = Promise.withResolvers<undefined>();
+    const published = Promise.withResolvers<undefined>();
+    const cleaned = Promise.withResolvers<undefined>();
+    vi.spyOn(driver, 'open').mockImplementationOnce(async () => {
+      await opening.promise;
+      await open();
+      published.resolve(undefined);
+    });
+    vi.spyOn(driver, 'shut')
+      .mockImplementationOnce(() => shutdown.promise)
+      .mockImplementationOnce(async () => {
+        await shut();
+        cleaned.resolve(undefined);
+      });
+    const connecting = assert.rejects(memory.connect(), CacheUnavailableError);
+    try {
+      await memory.close(40);
+      opening.resolve(undefined);
+      await published.promise;
+      await Promise.resolve();
+      shutdown.resolve(undefined);
+      assert.equal(await timeLimits.outlasts(cleaned.promise, 150), false);
+      await connecting;
+      assert.equal(memory.isConnected, false);
+    } finally {
+      opening.resolve(undefined);
+      shutdown.resolve(undefined);
+      await connecting;
+    }
+  });
+
+  test('[cache-t187] host shutdown bounds a stalled driver close and closes its peers', async () => {
+    const stuck = CacheMemory.create('stuck-close').configure({ prefix: 't' }).attach();
+    const healthy = CacheMemory.create('healthy-close').configure({ prefix: 't' }).attach();
+    await Promise.all([stuck.connect(), healthy.connect()]);
+    const driver = stuck as unknown as { shut(): Promise<void> };
+    const shut = driver.shut.bind(driver);
+    const entered = Promise.withResolvers<undefined>();
+    const gate = Promise.withResolvers<undefined>();
+    // Like the drivers, the client is taken off before the first await; the library hangs after.
+    const stalled = vi.spyOn(driver, 'shut').mockImplementationOnce(async () => {
+      const detached = shut();
+      entered.resolve(undefined);
+      await gate.promise;
+      await detached;
+    });
+    const closing = new CacheHost().close({
+      stage: 'shutdown',
+      signal: new AbortController().signal,
+      timeoutMs: 80,
+    });
+    try {
+      await entered.promise;
+      assert.equal(await timeLimits.outlasts(closing, 150), false);
+      assert.equal(healthy.isConnected, false);
+    } finally {
+      gate.resolve(undefined);
+      await closing;
+      stalled.mockRestore();
+    }
+  });
+
+  test('[cache-t191] a connection whose shutdown was given up opens again; the late end leaves it alone', async () => {
+    const memory = CacheMemory.create('given-up-close').configure({ prefix: 't' }).attach();
+    await memory.connect();
+    const driver = memory as unknown as { shut(): Promise<void> };
+    const shut = driver.shut.bind(driver);
+    const gate = Promise.withResolvers<undefined>();
+    const settled = Promise.withResolvers<undefined>();
+    const stalled = vi.spyOn(driver, 'shut').mockImplementationOnce(async () => {
+      const detached = shut();
+      await gate.promise;
+      await detached;
+      settled.resolve(undefined);
+    });
+    try {
+      await memory.close(40);
+      await memory.connect();
+      assert.equal(memory.isConnected, true);
+      gate.resolve(undefined);
+      await settled.promise;
+      await testTool.flush();
+      assert.equal(memory.isConnected, true);
+      await memory.set('k', 'v', 60);
+      assert.equal(await memory.get('k'), 'v');
+      await memory.close();
+      assert.equal(memory.isConnected, false);
+    } finally {
+      gate.resolve(undefined);
+      stalled.mockRestore();
+    }
+  });
+
+  test('[cache-t192] an open that outlasts its close is given up; a later connect opens anew', async () => {
+    const memory = CacheMemory.create('given-up-open').configure({ prefix: 't' }).attach();
+    const driver = memory as unknown as { open(): Promise<void> };
+    const open = driver.open.bind(driver);
+    const entered = Promise.withResolvers<undefined>();
+    const gate = Promise.withResolvers<undefined>();
+    const delayed = vi.spyOn(driver, 'open').mockImplementationOnce(async () => {
+      entered.resolve(undefined);
+      await gate.promise;
+      await open();
+    });
+    const first = memory.connect().then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    try {
+      await entered.promise;
+      await memory.close(40);
+      await memory.connect();
+      assert.equal(memory.isConnected, true);
+      // The abandoned attempt settles late: it must not close the newer connection.
+      gate.resolve(undefined);
+      assert.ok((await first) instanceof CacheUnavailableError);
+      await testTool.flush();
+      assert.equal(memory.isConnected, true);
+      await memory.close();
+    } finally {
+      gate.resolve(undefined);
+      await first;
+      delayed.mockRestore();
     }
   });
 });

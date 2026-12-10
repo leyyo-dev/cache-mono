@@ -1,9 +1,9 @@
 import { createServer, type Server, type Socket } from 'node:net';
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testTool } from '@leyyo/core/testing';
 import { config, ServiceUnavailableError } from '@leyyo/core';
-import { cache, CacheTimeoutError } from '@leyyo/cache';
+import { cache, CacheTimeoutError, CacheUnavailableError } from '@leyyo/cache';
 import { CacheMemcached, CacheMemcachedConfig } from '@leyyo/cache-memcached';
 
 /**
@@ -13,11 +13,16 @@ import { CacheMemcached, CacheMemcachedConfig } from '@leyyo/cache-memcached';
 class LostMemcached {
   private readonly _lost = new Set<Socket>();
   private readonly _sockets = new Set<Socket>();
+  silent = false;
   readonly server: Server = createServer((socket) => {
     this._sockets.add(socket);
+    socket.on('close', () => {
+      this._sockets.delete(socket);
+      this._lost.delete(socket);
+    });
     socket.on('error', () => undefined);
     socket.on('data', (data) => {
-      if (this._lost.has(socket)) {
+      if (this.silent || this._lost.has(socket)) {
         return;
       }
       for (const line of data.toString('latin1').split('\r\n')) {
@@ -29,6 +34,10 @@ class LostMemcached {
       }
     });
   });
+
+  get activeConnections(): number {
+    return this._sockets.size;
+  }
 
   get address(): string {
     const address = this.server.address();
@@ -100,4 +109,24 @@ describe('command timeout', () => {
     assert.ok(!(error instanceof ServiceUnavailableError));
     assert.ok(Date.now() - startedAt < 1500);
   });
+});
+
+test('[cache-t190] close disconnects a stalled Memcached version probe', async () => {
+  const server = await serverOf();
+  server.silent = true;
+  const memcached = CacheMemcached.create('stalled-version')
+    .configure({ server: server.address, commandTimeoutMs: 0 })
+    .attach();
+  const connecting = memcached.connect().catch((e: unknown) => e);
+  await vi.waitFor(() => {
+    assert.equal(server.activeConnections, 1);
+  });
+  await memcached.close(40);
+  await vi.waitFor(
+    () => {
+      assert.equal(server.activeConnections, 0);
+    },
+    { timeout: 500 },
+  );
+  assert.ok((await connecting) instanceof CacheUnavailableError);
 });

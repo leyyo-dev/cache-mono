@@ -148,12 +148,15 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
     return this._client !== undefined;
   }
 
+  protected override readonly canAbortOpen = true;
+
   /**
    * Opens the connection to the server of the options and asks it for its version; loads
    * memcache-client on the first open.
    * @throws {ConfigLoadError} when the config of the connection is missing or wrong.
    */
-  protected async open(): Promise<void> {
+  protected async open(signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
     if (this._client !== undefined) {
       return;
     }
@@ -165,19 +168,31 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
     this.warnOwned(this._library, ['ignoreNotStored', ...Object.keys(timeouts)]);
     // Loaded on the first open: an application whose connection never opens never loads it.
     const { MemcacheClient } = await import('memcache-client');
+    signal?.throwIfAborted();
     const client = new MemcacheClient({
       ...this._library,
       ...timeouts,
       server,
       ignoreNotStored: false,
     });
-    try {
-      await this.timed('connect', () => client.version(), this._connectTimeoutMs());
-    } catch (e) {
+    const shutdown = (): void => {
       client.shutdown();
+    };
+    signal?.addEventListener('abort', shutdown, { once: true });
+    try {
+      signal?.throwIfAborted();
+      await this.timed('connect', () => client.version(), this._connectTimeoutMs());
+      signal?.throwIfAborted();
+      this._client = client;
+    } catch (e) {
+      if (!signal?.aborted) {
+        shutdown();
+      }
+      signal?.throwIfAborted();
       throw e;
+    } finally {
+      signal?.removeEventListener('abort', shutdown);
     }
-    this._client = client;
   }
 
   /** The bound of a connect: memcache-client's connect timeout and one command. */

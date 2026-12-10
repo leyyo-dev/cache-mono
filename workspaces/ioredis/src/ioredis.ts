@@ -117,11 +117,14 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
     return this._client?.status === 'ready';
   }
 
+  protected override readonly canAbortOpen = true;
+
   /**
    * Opens the connection with the URL of the options; loads ioredis on the first open.
    * @throws {ConfigLoadError} when the config of the connection is missing or wrong.
    */
-  protected async open(): Promise<void> {
+  protected async open(signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
     if (this._client !== undefined) {
       return;
     }
@@ -144,8 +147,10 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
     };
     // Loaded on the first open: an application whose connection never opens never loads it.
     const library = await ioredisLibrary.load();
+    signal?.throwIfAborted();
     if (this.topology === 'standalone') {
-      await this._probe(url, options);
+      await this._probe(url, options, signal);
+      signal?.throwIfAborted();
     }
     const client: Redis | Cluster =
       this.topology === 'cluster' ? this._cluster(library, url, own) : new library.Redis(url, own);
@@ -168,12 +173,21 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
       }
     });
     this._client = client;
+    const disconnect = (): void => {
+      client.disconnect();
+    };
+    signal?.addEventListener('abort', disconnect, { once: true });
     try {
+      signal?.throwIfAborted();
       await this.timed('connect', () => client.connect(), this._connectTimeoutMs());
+      signal?.throwIfAborted();
     } catch (e) {
       this._client = undefined;
       client.disconnect();
+      signal?.throwIfAborted();
       throw e;
+    } finally {
+      signal?.removeEventListener('abort', disconnect);
     }
   }
 
@@ -252,8 +266,13 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
    * it is.
    * @throws {DeveloperError} `leyyo.cache.ioredis.wrong-topology` for a cluster node or a proxy.
    */
-  private async _probe(url: string, options: Omit<RedisOptions, 'replyMapping'>): Promise<void> {
+  private async _probe(
+    url: string,
+    options: Omit<RedisOptions, 'replyMapping'>,
+    signal?: AbortSignal,
+  ): Promise<void> {
     const { Redis } = await ioredisLibrary.load();
+    signal?.throwIfAborted();
     const probe = new Redis(url, {
       ...options,
       lazyConnect: true,
@@ -267,10 +286,17 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
     });
     // Its errors come out of connect and the commands; the events are not needed.
     probe.on('error', () => undefined);
+    const disconnect = (): void => {
+      probe.disconnect();
+    };
+    signal?.addEventListener('abort', disconnect, { once: true });
     let kind: 'single' | 'cluster' | 'proxy';
     try {
+      signal?.throwIfAborted();
       await this.timed('probe', () => probe.connect(), this._connectTimeoutMs());
+      signal?.throwIfAborted();
       await this.timed('probe', () => probe.ping());
+      signal?.throwIfAborted();
       try {
         const info = await this.timed('probe', () => probe.info('cluster'));
         kind = /^cluster_enabled:1\s*$/m.test(info) ? 'cluster' : 'single';
@@ -285,9 +311,14 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
           throw e;
         }
       }
+    } catch (e) {
+      signal?.throwIfAborted();
+      throw e;
     } finally {
+      signal?.removeEventListener('abort', disconnect);
       probe.disconnect();
     }
+    signal?.throwIfAborted();
     if (kind === 'single') {
       return;
     }

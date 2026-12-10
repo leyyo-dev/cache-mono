@@ -2,7 +2,7 @@ import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testTool } from '@leyyo/core/testing';
 import { config, ConfigLoadError, ServiceUnavailableError } from '@leyyo/core';
-import { cache, CacheTimeoutError } from '@leyyo/cache';
+import { cache, CacheTimeoutError, CacheUnavailableError } from '@leyyo/cache';
 import { CACHE_IOREDIS_CONFIG, CacheIoredis, CacheIoredisConfig } from '@leyyo/cache-ioredis';
 import type { Redis } from '@leyyo/cache-ioredis/sdk';
 import { LostServer } from './lost-server.ts';
@@ -139,6 +139,22 @@ describe('command timeout', () => {
 });
 
 describe('bounded close', () => {
+  test('[cache-t188] close disconnects a stalled ioredis topology probe', async () => {
+    const server = await serverOf({ silent: true });
+    const redis = CacheIoredis.create('probe-close')
+      .configure({ url: server.url, commandTimeoutMs: 0 })
+      .attach();
+    const connecting = redis.connect().then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    await testTool.until(() => server.activeConnections === 1);
+    await redis.close(40);
+    await testTool.until(() => server.activeConnections === 0, { timeoutMs: 200 });
+    assert.ok((await connecting) instanceof CacheUnavailableError);
+    assert.equal(redis.isConnected, false);
+  });
+
   test('[cache-t102] without a command timeout, a close on a lost server still ends: the connection is dropped', async () => {
     const server = await serverOf();
     const redis = CacheIoredis.create('close-off')

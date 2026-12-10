@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.24 (2026-12-10)
+
+Cache: bound shutdown, cancel driver probes, reopen after a given-up close
+
 ## 2.0.23 (2026-12-07)
 
 Raise the base floors of the drivers to the names they import

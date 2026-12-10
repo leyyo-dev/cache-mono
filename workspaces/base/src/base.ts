@@ -9,6 +9,7 @@ import {
   sourceHookTool,
   sourceSettings,
   systemInfo,
+  timeLimits,
   type SourceSettings,
   type HookSet,
 } from '@leyyo/core';
@@ -188,6 +189,13 @@ export abstract class CacheBase<
   /** The open in flight, so a second `connect` shares it and `close` waits for it. */
   private _connecting: Promise<void> | undefined;
   private _connectAbort: AbortController | undefined;
+  private _closing: Promise<void> | undefined;
+  private _shutting: Promise<void> | undefined;
+  /**
+   * Raised when a close gives up on an open or a shutdown of the library; work of an older
+   * generation that settles late never touches the state of a newer connection.
+   */
+  private _generation = 0;
   private _ownHooks: HookSet<CacheHook> | undefined;
 
   /**
@@ -464,6 +472,13 @@ export abstract class CacheBase<
    */
   async connect(signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
+    if (
+      this._closing !== undefined ||
+      this._shutting !== undefined ||
+      this._connectAbort?.signal.aborted === true
+    ) {
+      throw new CacheUnavailableError({ cache: this.name, op: 'connect' });
+    }
     if (this._connecting !== undefined) {
       return this._connecting;
     }
@@ -471,7 +486,7 @@ export abstract class CacheBase<
     this._connectAbort = controller;
     const openingSignal =
       signal === undefined ? controller.signal : AbortSignal.any([signal, controller.signal]);
-    const connecting = this._open(openingSignal);
+    const connecting = this._open(openingSignal, this._generation);
     this._connecting = connecting;
     try {
       await connecting;
@@ -484,10 +499,21 @@ export abstract class CacheBase<
   }
 
   /** Opens the library's connection, then tells the hooks once; `connect` keeps it in flight. */
-  private async _open(signal: AbortSignal): Promise<void> {
+  private async _open(signal: AbortSignal, generation: number): Promise<void> {
     await this.open(signal);
     if (signal.aborted) {
-      await closing.quietly(() => this.shut(), { area: 'cache', connection: this.name });
+      if (this._isOwnLateOpen(generation)) {
+        await closing.quietly(() => this._shutWithin(this._closeLimit(), true), {
+          area: 'cache',
+          connection: this.name,
+        });
+      } else {
+        // A newer connection opened since the close gave up on this attempt; closing the library
+        // now would close that one.
+        log.warn('an abandoned cache open settled after a newer connection started', {
+          cache: this.name,
+        });
+      }
       signal.throwIfAborted();
     }
     if (this._openedAt !== undefined) {
@@ -507,24 +533,49 @@ export abstract class CacheBase<
   }
 
   /**
-   * Closes the connection; the lifecycle calls it at shutdown. An open still in flight is waited
-   * for first and its connection closed, so none is left behind. The hooks of `cache.hook(...)` are
-   * told (`closed`), without waiting for them.
+   * Closes the connection, bounding the wait for any active open and for driver cleanup: each
+   * phase takes at most half of `timeoutMs`, capped by the close bound of the connection (the
+   * command timeout, or its default). An open or a shutdown of the library that outlasts its
+   * phase is given up: a later `connect` opens a new connection, and the old one's late end never
+   * touches it. A `connect` while the close runs is refused with `CacheUnavailableError`.
    */
-  async close(): Promise<void> {
-    if (this._connecting !== undefined) {
+  close(timeoutMs?: number): Promise<void> {
+    this._closing ??= Promise.resolve()
+      .then(() => this._closeWithin(timeoutMs))
+      .finally(() => {
+        this._closing = undefined;
+      });
+    return this._closing;
+  }
+
+  private _closeLimit(): number {
+    return this._resolved === undefined ? CACHE_DEFAULT_COMMAND_TIMEOUT_MS : this.closeTimeoutMs;
+  }
+
+  private async _closeWithin(timeoutMs?: number): Promise<void> {
+    const limit = this._closeLimit();
+    const phaseMs =
+      timeoutMs === undefined ? limit : Math.min(limit, Math.max(1, Math.floor(timeoutMs / 2)));
+    const opening = this._connecting;
+    if (opening !== undefined) {
+      const reason = new CacheUnavailableError({ cache: this.name, op: 'close' });
       if (this.canAbortOpen) {
-        this._connectAbort?.abort(new CacheUnavailableError({ cache: this.name, op: 'close' }));
+        this._connectAbort?.abort(reason);
       }
-      // Its failure belongs to the caller of `connect`.
-      await this._connecting.catch(() => undefined);
+      if (await timeLimits.outlasts(opening, phaseMs)) {
+        this._connectAbort?.abort(reason);
+        this._abandonOpen(opening);
+        log.warn('a cache connection was still opening at close timeout', {
+          cache: this.name,
+          timeoutMs: phaseMs,
+        });
+      }
     }
+    const openedAt = this._openedAt;
+    this._openedAt = undefined;
     try {
-      await this.shut();
+      await this._shutWithin(phaseMs);
     } finally {
-      // The connection counts as closed even when the library failed to close it.
-      const openedAt = this._openedAt;
-      this._openedAt = undefined;
       if (openedAt !== undefined) {
         sourceHookTool.closed(cacheHooks, {
           area: 'cache',
@@ -537,6 +588,62 @@ export abstract class CacheBase<
     }
   }
 
+  private _beginShut(cleanLateOpen: boolean): Promise<void> {
+    const pending = this._shutting;
+    if (pending !== undefined && !cleanLateOpen) {
+      return pending;
+    }
+    const work =
+      pending === undefined
+        ? (async () => this.shut())()
+        : pending.catch(() => undefined).then(() => this.shut());
+    const shutting = work.finally(() => {
+      if (this._shutting === shutting) {
+        this._shutting = undefined;
+      }
+    });
+    this._shutting = shutting;
+    return shutting;
+  }
+
+  private async _shutWithin(timeoutMs: number, cleanLateOpen = false): Promise<void> {
+    const shutting = this._beginShut(cleanLateOpen);
+    if (await timeLimits.outlasts(shutting, timeoutMs)) {
+      // The library's connection is given up: a later `connect` opens a new one.
+      if (this._shutting === shutting) {
+        this._shutting = undefined;
+        this._generation++;
+      }
+      log.warn('a cache connection did not close in time', { cache: this.name, timeoutMs });
+      return;
+    }
+    await shutting;
+  }
+
+  /**
+   * Gives up an open that outlasted its close: a later `connect` starts a new one instead of
+   * waiting for, or being refused by, this attempt.
+   */
+  private _abandonOpen(opening: Promise<void>): void {
+    if (this._connecting !== opening) {
+      return;
+    }
+    this._connecting = undefined;
+    this._connectAbort = undefined;
+    this._generation++;
+  }
+
+  /**
+   * Whether the late client of the attempt of `generation` may be closed through `shut`: it is
+   * the current attempt, or no newer connection opened or started since it was given up.
+   */
+  private _isOwnLateOpen(generation: number): boolean {
+    return (
+      generation === this._generation ||
+      (this._connecting === undefined && this._openedAt === undefined)
+    );
+  }
+
   /**
    * Opens the connection of the driver's library; does nothing when it is open. A driver loads its
    * library here (`await import(...)`, types with `import type`), so an application whose
@@ -547,7 +654,11 @@ export abstract class CacheBase<
   /** Whether close can cancel the driver's in-flight open rather than waiting for its result. */
   protected readonly canAbortOpen: boolean = false;
 
-  /** Closes the connection of the driver's library; does nothing when it is closed. */
+  /**
+   * Closes the connection of the driver's library; does nothing when it is closed. It takes the
+   * client off the driver before its first `await`: a close that gives up on a slow shutdown lets
+   * a new open start, and the late end of the old shutdown must not touch the new client.
+   */
   protected abstract shut(): Promise<void>;
 
   /**

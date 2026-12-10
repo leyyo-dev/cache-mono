@@ -5,8 +5,10 @@ import {
   logger,
   type Connection,
   healthChecks,
+  type HookCall,
   OnBootstrap,
   OnShutdown,
+  timeLimits,
 } from '@leyyo/core';
 import { CacheUnavailableError } from './errors/cache-unavailable.error.ts';
 import type { CacheBase } from './base.ts';
@@ -14,6 +16,7 @@ import { cache } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const log = logger.named('leyyo.cache.CacheHost');
+const DEFAULT_SHUTDOWN_MS = 10_000;
 
 /**
  * Puts the cache connections into the lifecycle: an eager connection opens at bootstrap, any other
@@ -64,15 +67,25 @@ export class CacheHost {
    * is logged as a warning with the connection's name.
    */
   @OnShutdown()
-  async close(): Promise<void> {
+  async close(call?: HookCall): Promise<void> {
     connections.stop('cache');
-    const list = cache.list();
-    const results = await Promise.allSettled(list.map((c) => c.close()));
-    results.forEach((r, index) => {
-      if (r.status === 'rejected') {
-        log.warn('a cache connection failed to close', r.reason, { cache: list[index]?.name });
-      }
-    });
+    const timeoutMs = Math.max(1, Math.floor((call?.timeoutMs ?? DEFAULT_SHUTDOWN_MS) / 2));
+    await Promise.all(
+      cache.list().map(async (connection) => {
+        const fields = { area: 'cache', connection: connection.name };
+        const disconnecting = Promise.resolve()
+          .then(() => connection.close(timeoutMs))
+          .catch((e: unknown) => {
+            log.warn('a cache connection failed to close', e, { cache: connection.name });
+          });
+        if (await timeLimits.outlasts(disconnecting, timeoutMs)) {
+          log.warn('a cache connection did not stop within the host budget', {
+            ...fields,
+            timeoutMs,
+          });
+        }
+      }),
+    );
   }
 
   /** A non-critical check per connection, registered once per process. */
