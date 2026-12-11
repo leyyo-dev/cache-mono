@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.35 (2026-12-11)
+
+a connection another driver opened counts as opened: isOpen in the connection spec (common-1503)
+
 ## 2.0.34 (2026-12-11)
 
 cache: unique suite prefixes, setIfAbsent, adapter named on a slow close

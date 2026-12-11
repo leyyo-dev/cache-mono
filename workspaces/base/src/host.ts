@@ -56,6 +56,8 @@ export class CacheHost {
       open: (signal?: AbortSignal) => connection.connect(signal),
       // A client that reconnects on its own counts as open; only an answer tells it is back.
       probe: () => connections.probe(connection),
+      // Another driver over this pool (a search engine, a vector store) may open it by itself.
+      isOpen: () => connection.isConnected,
       unavailable: () => new CacheUnavailableError({ cache: connection.name, op: 'down' }),
       direction: connection.direction,
       isEager: connection.$leyyo.isEager(),
