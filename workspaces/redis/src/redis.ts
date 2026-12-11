@@ -583,6 +583,15 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
     await multi.exec(this.topology === 'proxy');
   }
 
+  protected async writeIfAbsent(key: string, value: string, ttlSeconds: number): Promise<boolean> {
+    // One key: a cluster and a proxy run it as well. `null` when the key exists.
+    const written = await this.native.set(key, value, {
+      expiration: { type: 'EX', value: ttlSeconds },
+      condition: 'NX',
+    });
+    return written === 'OK';
+  }
+
   protected async writeIfNewer(
     key: string,
     value: string,

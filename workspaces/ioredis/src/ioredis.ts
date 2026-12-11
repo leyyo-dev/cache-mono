@@ -391,6 +391,11 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
     this._results(await batch.exec());
   }
 
+  protected async writeIfAbsent(key: string, value: string, ttlSeconds: number): Promise<boolean> {
+    // One key: a cluster and a proxy run it as well. `null` when the key exists.
+    return (await this.native.set(key, value, 'EX', ttlSeconds, 'NX')) === 'OK';
+  }
+
   protected async writeIfNewer(
     key: string,
     value: string,

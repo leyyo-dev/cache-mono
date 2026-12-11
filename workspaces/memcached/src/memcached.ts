@@ -255,6 +255,15 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
     );
   }
 
+  protected async writeIfAbsent(key: string, value: string, ttlSeconds: number): Promise<boolean> {
+    // `add` stores only a missing key; a value, a set or a retired revision all refuse it.
+    return this._expect(
+      this.native.add(this._check(key), this._encode({ kind: 'value', value }), {
+        lifetime: this._lifetime(ttlSeconds),
+      }),
+    );
+  }
+
   protected async writeIfNewer(
     key: string,
     value: string,

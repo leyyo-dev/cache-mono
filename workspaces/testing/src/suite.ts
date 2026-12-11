@@ -4,10 +4,13 @@ import { testMatch } from '@leyyo/core/testing';
 import { DeveloperError } from '@leyyo/core';
 import { CacheUnavailableError, type CacheBase } from '@leyyo/cache';
 
+/** The suites set up in this process, so two set up in one millisecond still differ. */
+let suiteCount = 0;
+
 /**
- * Opens a fresh connection for the suite. `prefix` (`suite-<pid>-<time>`) holds the process id and
- * the time the suite was set up, so the suites of other processes keep their own keys on a shared
- * server.
+ * Opens a fresh connection for the suite. `prefix` (`suite-<pid>-<time>-<count>`) holds the process
+ * id, the time the suite was set up and the count of suites in this process, so the suites of other
+ * processes, and two set up in the same millisecond, keep their own keys on a shared server.
  */
 export type CacheSuiteFactory = (prefix: string) => CacheBase | Promise<CacheBase>;
 
@@ -22,7 +25,7 @@ const wait = (ms: number): Promise<void> =>
  * The suite connects and closes the connection itself.
  */
 export function cacheSuite(_file: number, create: CacheSuiteFactory): void {
-  const prefix = `suite-${String(process.pid)}-${String(Date.now())}`;
+  const prefix = `suite-${String(process.pid)}-${String(Date.now())}-${String(++suiteCount)}`;
   let cache: CacheBase;
 
   beforeAll(async () => {
@@ -67,6 +70,26 @@ export function cacheSuite(_file: number, create: CacheSuiteFactory): void {
 
     test(`[cache-t50] keys carry the prefix of the connection`, () => {
       assert.equal(cache.prefix, prefix);
+    });
+
+    test(`[cache-t193] setIfAbsent writes only a missing key, and a retired key is not missing`, async () => {
+      assert.equal(await cache.setIfAbsent('nx', 'first', 60), true);
+      assert.equal(await cache.setIfAbsent('nx', 'second', 60), false);
+      assert.equal(await cache.get('nx'), 'first');
+      await cache.retire('nx-retired', 2, 60);
+      assert.equal(await cache.setIfAbsent('nx-retired', 'v', 60), false);
+      await cache.delete(['nx']);
+      assert.equal(await cache.setIfAbsent('nx', 'third', 60), true);
+      assert.equal(await cache.get('nx'), 'third');
+    });
+
+    test(`[cache-t194] of concurrent setIfAbsent calls on one key exactly one writes, and it expires`, async () => {
+      const written = await Promise.all(
+        ['a', 'b', 'c', 'd', 'e'].map((v) => cache.setIfAbsent('nx-race', v, 1)),
+      );
+      assert.equal(written.filter((w) => w).length, 1);
+      await wait(1100);
+      assert.equal(await cache.setIfAbsent('nx-race', 'again', 60), true);
     });
   });
 

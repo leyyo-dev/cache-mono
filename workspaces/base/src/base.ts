@@ -719,6 +719,19 @@ export abstract class CacheBase<
   }
 
   /**
+   * Writes the value with its TTL only when the key is missing, in one command (Redis `SET NX EX`,
+   * memcached `add`), so of two callers at once only one writes; returns whether it was written. A
+   * key that holds a value or a remembered revision (`setIfNewer`, `retire`) is not missing. A claim
+   * that only one of several pods may take (the event ledger of `@leyyo/broker`).
+   */
+  async setIfAbsent(key: string, value: string, ttlSeconds: number): Promise<boolean> {
+    this._checkTtl(ttlSeconds);
+    this._checkValue(value);
+    const full = this._key(key);
+    return this._run('setIfAbsent', () => this.writeIfAbsent(full, value, ttlSeconds), 'set');
+  }
+
+  /**
    * Writes the value unless the key was written or retired with a higher revision; returns whether
    * it was written. Keeps a read that loaded an old record from replacing a newer one.
    */
@@ -921,6 +934,12 @@ export abstract class CacheBase<
     entries: readonly (readonly [string, string])[],
     ttlSeconds: number,
   ): Promise<void>;
+  /** Writes a full key with a TTL when it is missing (no value, no revision); atomically. */
+  protected abstract writeIfAbsent(
+    key: string,
+    value: string,
+    ttlSeconds: number,
+  ): Promise<boolean>;
   /** Writes a full key unless its remembered revision is higher; atomically. */
   protected abstract writeIfNewer(
     key: string,

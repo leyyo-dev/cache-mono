@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cache-redis",
-  "version": "2.0.22",
+  "version": "2.0.23",
   "description": "The Redis driver of the Leyyo cache: a named Redis connection through node-redis",
   "keywords": [
     "leyyo",
@@ -62,12 +62,12 @@
   },
   "peerDependencies": {
     "@leyyo/cache": "^2.0.32",
-    "@leyyo/core": "^2.0.168"
+    "@leyyo/core": "^2.0.185"
   },
   "devDependencies": {
     "@leyyo/cache": "*",
     "@leyyo/cache-testing": "*",
-    "@leyyo/core": "^2.0.168"
+    "@leyyo/core": "^2.0.185"
   },
   "dependencies": {
     "redis": "^6.3.1"

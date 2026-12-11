@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.23 (2026-12-11)
+
+cache: unique suite prefixes, setIfAbsent, adapter named on a slow close
+
 ## 2.0.22 (2026-12-07)
 
 Raise the base floors of the drivers to the names they import

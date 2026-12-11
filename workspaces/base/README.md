@@ -51,6 +51,7 @@ await main.retire('order:1', revision, 600); // after the record changed in the 
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `get`, `getMany`                                 | values, `undefined` when missing; `getMany` keeps order                                                                                                    |
 | `set`, `setMany`                                 | values with a TTL in seconds, in one command                                                                                                               |
+| `setIfAbsent(key, value, ttl)`                   | writes only a missing key (`SET NX EX`, memcached `add`); one of concurrent callers wins                                                                   |
 | `setIfNewer(key, value, revision, ttl)`          | writes unless a higher revision is cached or remembered                                                                                                    |
 | `retire(key, revision, ttl)`                     | removes the value and remembers the revision                                                                                                               |
 | `delete(keys)`                                   | removes values and their revisions                                                                                                                         |
@@ -197,12 +198,12 @@ of `@leyyo/core`:
 | `cache_requests_total`             | `connection`, `op`, `result` |
 | `cache_operation_duration_seconds` | `connection`, `op`           |
 
-| `op`       | Methods                                                            |
-| ---------- | ------------------------------------------------------------------ |
-| `get`      | `get`, `members` (an empty set is a `miss`)                        |
-| `get-many` | `getMany`                                                          |
-| `set`      | `set`, `setMany`, `setIfNewer`, `addToSet`, `addRefs`, `setLinked` |
-| `delete`   | `delete`, `retire`, `purge`, `deleteByPrefix`                      |
+| `op`       | Methods                                                                           |
+| ---------- | --------------------------------------------------------------------------------- |
+| `get`      | `get`, `members` (an empty set is a `miss`)                                       |
+| `get-many` | `getMany`                                                                         |
+| `set`      | `set`, `setMany`, `setIfAbsent`, `setIfNewer`, `addToSet`, `addRefs`, `setLinked` |
+| `delete`   | `delete`, `retire`, `purge`, `deleteByPrefix`                                     |
 
 `result` is `hit` or `miss` for reads, `ok` for writes and `error` for a failure; `get-many` counts
 its keys, every other request counts once. `ping` is not measured. The checks run and the

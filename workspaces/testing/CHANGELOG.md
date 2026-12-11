@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.6 (2026-12-11)
+
+cache: unique suite prefixes, setIfAbsent, adapter named on a slow close
+
 ## 2.0.5 (2026-12-07)
 
 Bound the first cache open and pass its abort signal to the Redis drivers

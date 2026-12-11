@@ -91,6 +91,14 @@ export class CacheMemory extends CacheBase<MemoryStore> {
     return Promise.resolve();
   }
 
+  protected writeIfAbsent(key: string, value: string, ttlSeconds: number): Promise<boolean> {
+    if (this._live(key) !== undefined || this._revision(key) !== undefined) {
+      return Promise.resolve(false);
+    }
+    this._store.entries.set(key, { value, expiresAt: this._expiry(ttlSeconds) });
+    return Promise.resolve(true);
+  }
+
   protected writeIfNewer(
     key: string,
     value: string,

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.34 (2026-12-11)
+
+cache: unique suite prefixes, setIfAbsent, adapter named on a slow close
+
 ## 2.0.33 (2026-12-10)
 
 Cache: bound shutdown, cancel driver probes, reopen after a given-up close
