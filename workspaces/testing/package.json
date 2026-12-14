@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/cache-testing",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "description": "The shared tests of the cache packages of the Leyyo platform, on Vitest (cacheSuite): a dev dependency of their tests, never of production code",
   "keywords": [
     "leyyo",
     "cache",
     "testing",
     "stable",
+    "node-only",
     "typescript",
     "x-be-component",
     "x-mr-child"
