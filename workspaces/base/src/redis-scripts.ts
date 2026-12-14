@@ -15,7 +15,11 @@ export interface CacheRedisKit {
    * (`\x01<revision>\x02`).
    */
   read(raw: string | null | undefined): string | undefined;
-  /** Writes ARGV[1] with revision ARGV[2] and TTL ARGV[3] into KEYS[1] unless it holds a higher revision; 1 or 0. */
+  /**
+   * Writes ARGV[1] with revision ARGV[2] and TTL ARGV[3] into KEYS[1] unless it holds a higher
+   * revision; 1 or 0. The revision is compared as a Lua number (a double) but kept as its text.
+   * @see IEEE 754
+   */
   readonly setIfNewer: string;
   /** Retires KEYS[1]: keeps only the higher of its revision and ARGV[1], with TTL ARGV[2]. */
   readonly retire: string;
