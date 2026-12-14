@@ -55,6 +55,7 @@ await main.retire('order:1', revision, 600); // after the record changed in the 
 | `setIfNewer(key, value, revision, ttl)`          | writes unless a higher revision is cached or remembered                                                                                                    |
 | `retire(key, revision, ttl)`                     | removes the value and remembers the revision                                                                                                               |
 | `delete(keys)`                                   | removes values and their revisions                                                                                                                         |
+| `deleteIfEqual(key, value)`                      | removes the key only while it holds the value, in one step (a script on Redis, `cas` on memcached): frees an own claim of `setIfAbsent`, never another's   |
 | `addToSet`, `members`                            | sets of strings, e.g. every key that belongs to a record                                                                                                   |
 | `addRefs(ref, keys, ttl)`                        | a reference set of keys of this cache, kept as full keys                                                                                                   |
 | `fullKey(key)`                                   | the key with the prefix: what a link holds                                                                                                                 |
@@ -203,7 +204,7 @@ of `@leyyo/core`:
 | `get`      | `get`, `members` (an empty set is a `miss`)                                       |
 | `get-many` | `getMany`                                                                         |
 | `set`      | `set`, `setMany`, `setIfAbsent`, `setIfNewer`, `addToSet`, `addRefs`, `setLinked` |
-| `delete`   | `delete`, `retire`, `purge`, `deleteByPrefix`                                     |
+| `delete`   | `delete`, `deleteIfEqual`, `retire`, `purge`, `deleteByPrefix`                    |
 
 `result` is `hit` or `miss` for reads, `ok` for writes and `error` for a failure; `get-many` counts
 its keys, every other request counts once. `ping` is not measured. The checks run and the

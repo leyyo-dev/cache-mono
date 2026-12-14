@@ -418,6 +418,11 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
     await this.native.eval(cacheRedisKit.retire, 1, key, String(revision), String(ttlSeconds));
   }
 
+  protected async removeIfEqual(key: string, value: string): Promise<boolean> {
+    // One key: a cluster and a proxy run it as well.
+    return (await this.native.eval(cacheRedisKit.deleteIfEqual, 1, key, value)) === 1;
+  }
+
   /** The driver can find keys by a pattern (`SCAN`). */
   protected override readonly hasScan = true;
 

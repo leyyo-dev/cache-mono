@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.23 (2026-12-14)
+
+Add deleteIfEqual to the cache and its drivers (cache-195)
+
 ## 2.0.22 (2026-12-11)
 
 cache: unique suite prefixes, setIfAbsent, adapter named on a slow close

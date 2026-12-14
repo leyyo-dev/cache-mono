@@ -773,6 +773,20 @@ export abstract class CacheBase<
   }
 
   /**
+   * Removes the key only when it holds this value (as `get` reads it), with its remembered
+   * revision, in one step: a script on Redis, a `cas` on memcached (written to expire at once).
+   * Returns whether it removed it. Frees a claim of `setIfAbsent` only while it is still the
+   * caller's own: a claim that expired and was taken by another caller meanwhile stays (the event
+   * ledger of `@leyyo/broker`).
+   * @throws {DeveloperError} `leyyo.cache.reserved-value` for a value that starts with `\x01`.
+   */
+  async deleteIfEqual(key: string, value: string): Promise<boolean> {
+    this._checkValue(value);
+    const full = this._key(key);
+    return this._run('deleteIfEqual', () => this.removeIfEqual(full, value), 'delete');
+  }
+
+  /**
    * Whether the keys under a prefix can be found (`deleteByPrefix`): Redis alone or as a cluster;
    * not behind a proxy (Twemproxy has no `SCAN`), not Memcached.
    */
@@ -951,6 +965,11 @@ export abstract class CacheBase<
   protected abstract writeRetired(key: string, revision: number, ttlSeconds: number): Promise<void>;
   /** Removes full keys and their remembered revisions; counts the values that existed. */
   protected abstract remove(keys: readonly string[]): Promise<number>;
+  /**
+   * Removes a full key and its remembered revision when its value (without the revision) equals
+   * the given one; atomically. Whether it removed it.
+   */
+  protected abstract removeIfEqual(key: string, value: string): Promise<boolean>;
   /**
    * Removes the keys matching a `SCAN` pattern; returns how many. Only drivers whose `canScan` is
    * true override it.

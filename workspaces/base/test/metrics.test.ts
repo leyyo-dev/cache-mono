@@ -50,4 +50,19 @@ describe('metrics', () => {
       3,
     );
   });
+
+  test('[cache-t201] deleteIfEqual counts as a delete, removed or not', async () => {
+    config.load({ sources: [testTool.source()] });
+    const infra = testTool.infra();
+    const main = CacheMemory.create('main').configure({ prefix: 'test' }).attach();
+    await main.connect();
+    await main.set('a', '1', 60);
+    assert.equal(await main.deleteIfEqual('a', '2'), false);
+    assert.equal(await main.deleteIfEqual('a', '1'), true);
+    await main.close();
+    assert.equal(
+      sumOf(infra, 'cache_requests_total', { connection: 'main', op: 'delete', result: 'ok' }),
+      2,
+    );
+  });
 });

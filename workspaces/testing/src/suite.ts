@@ -93,6 +93,46 @@ export function cacheSuite(_file: number, create: CacheSuiteFactory): void {
     });
   });
 
+  describe(`delete if equal`, () => {
+    test(`[cache-t196] deleteIfEqual removes a key only while it holds the value`, async () => {
+      assert.equal(await cache.setIfAbsent('claim', 'mine', 60), true);
+      assert.equal(await cache.deleteIfEqual('claim', 'theirs'), false);
+      assert.equal(await cache.get('claim'), 'mine');
+      assert.equal(await cache.deleteIfEqual('claim', 'mine'), true);
+      assert.equal(await cache.get('claim'), undefined);
+      assert.equal(await cache.deleteIfEqual('claim', 'mine'), false);
+      assert.equal(await cache.setIfAbsent('claim', 'next', 60), true);
+    });
+
+    test(`[cache-t197] a claim that expired and was taken by another caller is not freed by the first`, async () => {
+      assert.equal(await cache.setIfAbsent('claim-late', 'first', 1), true);
+      await wait(1100);
+      assert.equal(await cache.setIfAbsent('claim-late', 'second', 60), true);
+      assert.equal(await cache.deleteIfEqual('claim-late', 'first'), false);
+      assert.equal(await cache.get('claim-late'), 'second');
+      assert.equal(await cache.setIfAbsent('claim-late', 'third', 60), false);
+    });
+
+    test(`[cache-t199] deleteIfEqual reads a value without its revision, forgets the revision, and leaves a retired key retired`, async () => {
+      await cache.setIfNewer('eq-rev', 'v', 4, 60);
+      assert.equal(await cache.deleteIfEqual('eq-rev', 'v'), true);
+      assert.equal(await cache.get('eq-rev'), undefined);
+      assert.equal(await cache.setIfNewer('eq-rev', 'w', 1, 60), true);
+      await cache.retire('eq-retired', 7, 60);
+      assert.equal(await cache.deleteIfEqual('eq-retired', ''), false);
+      assert.equal(await cache.setIfNewer('eq-retired', 'old', 6, 60), false);
+    });
+
+    test(`[cache-t200] of concurrent deleteIfEqual calls on one key exactly one removes it`, async () => {
+      await cache.set('eq-race', 'v', 60);
+      const removed = await Promise.all(
+        [1, 2, 3, 4, 5].map(() => cache.deleteIfEqual('eq-race', 'v')),
+      );
+      assert.equal(removed.filter((r) => r).length, 1);
+      assert.equal(await cache.get('eq-race'), undefined);
+    });
+  });
+
   describe(`revisions`, () => {
     test(`[cache-t51] refuses a write older than the cached revision`, async () => {
       assert.equal(await cache.setIfNewer('r1', 'v2', 2, 60), true);

@@ -47,6 +47,8 @@ const MAX_RELATIVE_TTL = 30 * 24 * 60 * 60;
 // Keys are at most 250 bytes, without whitespace or control characters.
 const MAX_KEY_BYTES = 250;
 const INVALID_KEY = /[\s\p{Cc}]/u;
+// A lifetime that expires a key at once (Memcached takes a negative one so).
+const EXPIRE_NOW = -1;
 // Read-check-write rounds before a write that keeps losing to others gives up.
 const MAX_ATTEMPTS = 16;
 
@@ -295,6 +297,25 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
     }).length;
     await Promise.all(keys.map((k) => this._expect(this.native.delete(k))));
     return count;
+  }
+
+  protected async removeIfEqual(key: string, value: string): Promise<boolean> {
+    // Memcached's text protocol has no `delete` with a CAS token: a `cas` with a negative lifetime
+    // writes the key only while nobody changed it and expires it at once.
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      const current = await this._readVersioned(this._check(key));
+      if (current?.entry?.kind !== 'value' || current.entry.value !== value) {
+        return false;
+      }
+      const isRemoved = await this._expect(
+        this.native.cas(key, '', { lifetime: EXPIRE_NOW, casUniq: current.casUniq }),
+      );
+      if (isRemoved) {
+        return true;
+      }
+    }
+    // Other writers kept changing the key: a conflict, never a lost connection (`dsr.10.2`).
+    throw new CacheConflictError({ cache: this.name, op: 'deleteIfEqual', attempts: MAX_ATTEMPTS });
   }
 
   protected async addMembers(

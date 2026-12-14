@@ -29,4 +29,13 @@ describe('reserved values', () => {
     }
     assert.equal(await memory.get('a'), undefined);
   });
+
+  test('[cache-t198] deleteIfEqual with a value that starts with \\x01 is a developer error and removes nothing', async () => {
+    await memory.set('kept', 'v', 60);
+    assert.equal(
+      await testTool.rejectionCodeOf(memory.deleteIfEqual('kept', '\x01v')),
+      'leyyo.cache.reserved-value',
+    );
+    assert.equal(await memory.get('kept'), 'v');
+  });
 });

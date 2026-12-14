@@ -137,6 +137,15 @@ export class CacheMemory extends CacheBase<MemoryStore> {
     return Promise.resolve(count);
   }
 
+  protected removeIfEqual(key: string, value: string): Promise<boolean> {
+    if (this._live(key)?.value !== value) {
+      return Promise.resolve(false);
+    }
+    this._store.entries.delete(key);
+    this._store.revisions.delete(key);
+    return Promise.resolve(true);
+  }
+
   protected override readonly hasScan = true;
 
   /** The pattern of `deleteByPrefix` is an escaped prefix and `*`; keys starting with it go. */

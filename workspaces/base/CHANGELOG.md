@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.37 (2026-12-14)
+
+Add deleteIfEqual to the cache and its drivers (cache-195)
+
 ## 2.0.36 (2026-12-14)
 
 Name the external standards the code follows with @see tags (common-155)

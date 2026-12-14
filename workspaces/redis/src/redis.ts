@@ -613,6 +613,15 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
     });
   }
 
+  protected async removeIfEqual(key: string, value: string): Promise<boolean> {
+    // One key: a cluster and a proxy run it as well.
+    const removed = await this.native.eval(cacheRedisKit.deleteIfEqual, {
+      keys: [key],
+      arguments: [value],
+    });
+    return removed === 1;
+  }
+
   /** The driver can find keys by a pattern (`SCAN`). */
   protected override readonly hasScan = true;
 

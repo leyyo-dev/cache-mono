@@ -23,6 +23,11 @@ export interface CacheRedisKit {
   readonly setIfNewer: string;
   /** Retires KEYS[1]: keeps only the higher of its revision and ARGV[1], with TTL ARGV[2]. */
   readonly retire: string;
+  /**
+   * Removes KEYS[1] when its value, without its revision, equals ARGV[1]; 1 or 0. A retired key
+   * holds no value and stays.
+   */
+  readonly deleteIfEqual: string;
   /** Removes the sets of KEYS[1..ARGV[1]] with the keys they hold, and the other keys. */
   readonly purge: string;
   /**
@@ -66,6 +71,15 @@ if current then
   if held and tonumber(held) > tonumber(revision) then revision = held end
 end
 redis.call('SET', KEYS[1], '\\1' .. revision .. '\\2', 'EX', ARGV[2])
+return 1`;
+
+  // A value never starts with \x01, so a retired key (`\1<revision>\2`) never equals one.
+  readonly deleteIfEqual = `
+local current = redis.call('GET', KEYS[1])
+if not current then return 0 end
+local value = string.match(current, '^\\1%d+\\1(.*)$') or current
+if value ~= ARGV[1] then return 0 end
+redis.call('DEL', KEYS[1])
 return 1`;
 
   readonly purge = `
