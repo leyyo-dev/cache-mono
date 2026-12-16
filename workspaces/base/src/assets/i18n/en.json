@@ -9,10 +9,10 @@
     "proxy": "Behind a proxy"
   },
   "leyyo.cache.error": {
-    "CacheUnavailableError": "Cache {{cache}} is unavailable ({{op}})",
-    "CacheTimeoutError": "Cache {{cache}} did not answer in {{timeoutMs}} ms ({{op}})",
-    "CacheQuotaError": "Cache {{cache}} refused the command: a limit was reached ({{op}})",
-    "CacheConflictError": "Cache {{cache}} could not write a key that other writers kept changing ({{op}})",
-    "CacheServerError": "Cache {{cache}} refused the command ({{op}})"
+    "CacheUnavailableError": "Cache {{connection}} is unavailable ({{op}})",
+    "CacheTimeoutError": "Cache {{connection}} did not answer in {{timeoutMs}} ms ({{op}})",
+    "CacheQuotaError": "Cache {{connection}} refused the command: a limit was reached ({{op}})",
+    "CacheConflictError": "Cache {{connection}} could not write a key that other writers kept changing ({{op}})",
+    "CacheServerError": "Cache {{connection}} refused the command ({{op}})"
   }
 }

@@ -40,7 +40,7 @@ async function failingOf(
     name,
     open: () => memory.connect(),
     probe: () => memory.ping(),
-    unavailable: () => new CacheUnavailableError({ cache: name, op: 'down' }),
+    unavailable: () => new CacheUnavailableError({ connection: name, op: 'down' }),
   });
   Object.assign(memory as unknown as Record<string, unknown>, {
     readOne: () => Promise.reject(failure),
@@ -58,7 +58,7 @@ describe('errors of the server', () => {
     const memory = await failingOf('full', replyOf('OOM command not allowed'), replyClassOf);
     const error = await testTool.rejectionOf(() => memory.get('a'));
     assert.ok(error instanceof CacheQuotaError);
-    testMatch.like(error.params, { cache: 'full', op: 'get' });
+    testMatch.like(error.params, { connection: 'full', op: 'get' });
     assert.equal(connections.find('cache', 'full')?.isUp, true);
   });
 

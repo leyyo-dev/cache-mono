@@ -39,7 +39,7 @@ describe.skipIf(!isSet)('error replies', () => {
       name: 'replies',
       open: () => conn.connect(),
       probe: () => conn.ping(),
-      unavailable: () => new CacheUnavailableError({ cache: 'replies', op: 'down' }),
+      unavailable: () => new CacheUnavailableError({ connection: 'replies', op: 'down' }),
     });
     try {
       await conn.set('plain', 'text', 60);

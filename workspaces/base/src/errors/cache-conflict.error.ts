@@ -6,6 +6,6 @@ import { FQN } from '../namespace.ts';
  * read-check-write gave up after its attempts. The connection stays up.
  */
 @ErrorDef(FQN, {
-  message: 'Cache {{cache}} could not write a key that other writers kept changing ({{op}})',
+  message: 'Cache {{connection}} could not write a key that other writers kept changing ({{op}})',
 })
 export class CacheConflictError extends ConflictError {}

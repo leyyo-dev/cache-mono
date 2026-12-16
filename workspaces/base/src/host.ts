@@ -58,7 +58,12 @@ export class CacheHost {
       probe: () => connections.probe(connection),
       // Another driver over this pool (a search engine, a vector store) may open it by itself.
       isOpen: () => connection.isConnected,
-      unavailable: () => new CacheUnavailableError({ cache: connection.name, op: 'down' }),
+      unavailable: () =>
+        new CacheUnavailableError({
+          connection: connection.name,
+          driver: connection.tech,
+          op: 'down',
+        }),
       direction: connection.direction,
       isEager: connection.$leyyo.isEager(),
     };

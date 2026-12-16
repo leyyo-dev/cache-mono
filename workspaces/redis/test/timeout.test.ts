@@ -131,7 +131,11 @@ describe('command timeout', () => {
       assert.ok(spec);
       // The installed Core may predate the optional signal on ConnectionSpec.open.
       const open: (signal?: AbortSignal) => Promise<void> = spec.open;
-      const denied = new ServiceUnavailableError({ cache: redis.name, op: 'open-timeout' });
+      const denied = new ServiceUnavailableError({
+        connection: redis.name,
+        driver: redis.tech,
+        op: 'open-timeout',
+      });
       const rejected = assert.rejects(open(controller.signal), (error) => error === denied);
       await vi.waitFor(() => {
         assert.equal(server.activeConnections, 1);

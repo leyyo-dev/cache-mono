@@ -103,7 +103,8 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
         'leyyo.cache.not-open',
         'The ioredis client exists once the connection is opened',
         {
-          cache: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'The client is made when the connection opens: at bootstrap for an eager connection, else on its first command.',
           fix: 'Await connection.connect() before reading .native, read it after a command, or open the connection at start with .configure({ eager: true }) (CACHE_IOREDIS_EAGER=true); check isConnected when unsure.',
         },
@@ -326,7 +327,8 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
       'leyyo.cache.ioredis.wrong-topology',
       `The cache connection "${this.name}" is set up as one server, but its server is ${kind === 'cluster' ? 'a Redis Cluster node' : 'a proxy'}`,
       {
-        cache: this.name,
+        connection: this.name,
+        driver: this.tech,
         server: kind,
         hint: 'A connection set up as one server sends commands a cluster answers with MOVED and a proxy does not take, so it would fail later, far from its setup.',
         fix: `Say what the server is: CacheIoredis.create(...).configure(...).${kind}(), or point the connection at a single Redis server.`,
@@ -554,7 +556,8 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
         'leyyo.cache.ioredis.transaction-aborted',
         'A transaction without WATCH was aborted',
         {
-          cache: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'ioredis aborts only a transaction under WATCH; the cache never watches, so an application cannot cause this.',
           fix: 'This is a bug of leyyo; report it with the stack.',
         },

@@ -109,7 +109,8 @@ export class CacheUpstash extends CacheBase<Redis, CacheUpstashOptions> {
         'leyyo.cache.not-open',
         'The Upstash client exists once the connection is opened',
         {
-          cache: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'The client is made when the connection opens: at bootstrap for an eager connection, else on its first command.',
           fix: 'Await connection.connect() before reading .native, read it after a command, or open the connection at start with .configure({ eager: true }) (CACHE_UPSTASH_EAGER=true); check isConnected when unsure.',
         },

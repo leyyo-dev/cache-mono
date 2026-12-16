@@ -6,6 +6,6 @@ import { FQN } from '../namespace.ts';
  * reads (cache-aside) catch it and go on with the store.
  */
 @ErrorDef(FQN, {
-  message: 'Cache {{cache}} is unavailable ({{op}})',
+  message: 'Cache {{connection}} is unavailable ({{op}})',
 })
 export class CacheUnavailableError extends ServiceUnavailableError {}

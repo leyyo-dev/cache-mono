@@ -7,6 +7,6 @@ import { FQN } from '../namespace.ts';
  * treat it like `CacheUnavailableError` and go on with the store.
  */
 @ErrorDef(FQN, {
-  message: 'Cache {{cache}} did not answer in {{timeoutMs}} ms ({{op}})',
+  message: 'Cache {{connection}} did not answer in {{timeoutMs}} ms ({{op}})',
 })
 export class CacheTimeoutError extends GatewayTimeoutError {}

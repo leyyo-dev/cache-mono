@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cache-ioredis",
-  "version": "2.0.27",
+  "version": "2.0.28",
   "description": "The ioredis driver of the Leyyo cache: a named Redis connection through ioredis",
   "keywords": [
     "leyyo",

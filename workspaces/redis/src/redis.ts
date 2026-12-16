@@ -179,7 +179,8 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
         'leyyo.cache.not-open',
         'The Redis client exists once the connection is opened',
         {
-          cache: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'The client is made when the connection opens: at bootstrap for an eager connection, else on its first command.',
           fix: 'Await connection.connect() before reading .native, read it after a command, or open the connection at start with .configure({ eager: true }) (CACHE_REDIS_EAGER=true); check isConnected when unsure.',
         },
@@ -347,7 +348,7 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
       aborted.reject(
         reason instanceof Error
           ? reason
-          : new CacheUnavailableError({ cache: this.name, op: 'connect' }),
+          : new CacheUnavailableError({ connection: this.name, driver: this.tech, op: 'connect' }),
       );
     };
     signal.addEventListener('abort', onAbort, { once: true });
@@ -507,7 +508,8 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
       'leyyo.cache.redis.wrong-topology',
       `The cache connection "${this.name}" is set up as one server, but its server is ${kind === 'cluster' ? 'a Redis Cluster node' : 'a proxy'}`,
       {
-        cache: this.name,
+        connection: this.name,
+        driver: this.tech,
         server: kind,
         hint: 'A connection set up as one server sends commands a cluster answers with MOVED and a proxy does not take, so it would fail later, far from its setup.',
         fix: `Say what the server is: CacheRedis.create(...).configure(...).${kind}(), or point the connection at a single Redis server.`,

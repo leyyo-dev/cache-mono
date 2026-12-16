@@ -19,7 +19,9 @@ export class FlakyMemory extends CacheMemory {
 
   protected override open(): Promise<void> {
     if (this.failOpen) {
-      return Promise.reject(new CacheUnavailableError({ cache: this.name, op: 'connect' }));
+      return Promise.reject(
+        new CacheUnavailableError({ connection: this.name, driver: this.tech, op: 'connect' }),
+      );
     }
     return super.open();
   }
@@ -33,6 +35,8 @@ export class FlakyMemory extends CacheMemory {
   }
 
   private _dropped(op: string): Promise<never> {
-    return Promise.reject(new CacheUnavailableError({ cache: this.name, op }));
+    return Promise.reject(
+      new CacheUnavailableError({ connection: this.name, driver: this.tech, op }),
+    );
   }
 }

@@ -614,8 +614,8 @@ describe('loads by a secondary key', () => {
   test('[cache-t37] a cache at a limit or refusing a command only costs a load; forget is skipped', async () => {
     const memory = await open();
     const failures = [
-      new CacheQuotaError({ cache: 'main', op: 'get' }),
-      new CacheServerError({ cache: 'main', op: 'get' }),
+      new CacheQuotaError({ connection: 'main', op: 'get' }),
+      new CacheServerError({ connection: 'main', op: 'get' }),
     ];
     for (const failure of failures) {
       const fail = (): Promise<never> => Promise.reject(failure);

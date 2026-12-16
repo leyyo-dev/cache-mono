@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.24 (2026-12-16)
+
+Errors about a connection carry connection, driver and op (dsr.10.4)
+
 ## 2.0.23 (2026-12-16)
 
 flightScope request: single flight per call for edge runtimes (cache-18)

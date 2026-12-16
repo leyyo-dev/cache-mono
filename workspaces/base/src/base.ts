@@ -330,7 +330,8 @@ export abstract class CacheBase<
       'leyyo.cache.invalid-command-timeout',
       'A cache command timeout is a whole number of milliseconds from 0 to 2147483647',
       {
-        cache: this.name,
+        connection: this.name,
+        driver: this.tech,
         commandTimeoutMs: given,
         hint: 'A negative value would turn the limit off unseen, and a value above 2147483647 ms (or a fraction, NaN, Infinity) makes Node.js fire the timer at once, so every command would fail.',
         fix: `Give commandTimeoutMs in whole milliseconds, e.g. 2000, or 0 for no limit: .configure({ ..., commandTimeoutMs: 2000 }), or the config key CACHE_${this.tech.toUpperCase()}_COMMAND_TIMEOUT_MS.`,
@@ -355,8 +356,8 @@ export abstract class CacheBase<
       'leyyo.cache.unsupported-scope',
       `${driver} (${this.name}) does not run with the connection scope ${scope}`,
       {
-        cache: this.name,
-        driver,
+        connection: this.name,
+        driver: this.tech,
         scope,
         scopes: [...this.connectionScopes],
         hint: 'A client per request is for runtimes that forbid reusing a socket across requests (Cloudflare Workers); the drivers of Node.js open one client for the process.',
@@ -395,8 +396,8 @@ export abstract class CacheBase<
       'leyyo.cache.eager-request',
       `${driver} (${this.name}) opens a client per request and cannot open at start (${given})`,
       {
-        cache: this.name,
-        driver,
+        connection: this.name,
+        driver: this.tech,
         given,
         hint: 'With connectionScope request the client opens for each request and closes after it; at start there is no request, so the connection cannot be eager.',
         fix: `Leave eager out of the options of the "${this.name}" connection (or set it false) and unset CACHE_EAGER and CACHE_<DRIVER>_EAGER, or use connectionScope process.`,
@@ -477,7 +478,7 @@ export abstract class CacheBase<
       this._shutting !== undefined ||
       this._connectAbort?.signal.aborted === true
     ) {
-      throw new CacheUnavailableError({ cache: this.name, op: 'connect' });
+      throw new CacheUnavailableError({ connection: this.name, driver: this.tech, op: 'connect' });
     }
     if (this._connecting !== undefined) {
       return this._connecting;
@@ -558,7 +559,11 @@ export abstract class CacheBase<
       timeoutMs === undefined ? limit : Math.min(limit, Math.max(1, Math.floor(timeoutMs / 2)));
     const opening = this._connecting;
     if (opening !== undefined) {
-      const reason = new CacheUnavailableError({ cache: this.name, op: 'close' });
+      const reason = new CacheUnavailableError({
+        connection: this.name,
+        driver: this.tech,
+        op: 'close',
+      });
       if (this.canAbortOpen) {
         this._connectAbort?.abort(reason);
       }
@@ -811,7 +816,8 @@ export abstract class CacheBase<
         'leyyo.cache.scan-unsupported',
         'The keys of this cache connection cannot be listed',
         {
-          cache: this.name,
+          connection: this.name,
+          driver: this.tech,
           topology: this.topology,
           hint: 'deleteByPrefix goes over the keys with SCAN, which only Redis alone or a Redis Cluster offer; a proxy (Twemproxy) and Memcached do not.',
           fix: 'Check cache.canScan before the call and delete known keys with delete(keys) otherwise; the rest leave with their TTL.',
@@ -976,7 +982,8 @@ export abstract class CacheBase<
    */
   protected removeMatching(pattern: string): Promise<number> {
     throw new DeveloperError('leyyo.cache.scan-unsupported', 'The driver has no SCAN', {
-      cache: this.name,
+      connection: this.name,
+      driver: this.tech,
       pattern,
       hint: 'canScan is true but the driver does not override removeMatching.',
       fix: 'Override removeMatching(pattern) in the driver, or leave canScan false.',
@@ -1088,7 +1095,8 @@ export abstract class CacheBase<
         'leyyo.cache.reserved-value',
         'A cache value does not start with \\x01',
         {
-          cache: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'A value that starts with \\x01 carries its revision (setIfNewer, retire); a plain value of that form would be read as one.',
           fix: 'Encode the value (JSON never starts with \\x01), or prefix it with another character.',
         },
@@ -1099,7 +1107,8 @@ export abstract class CacheBase<
   private _key(key: string): string {
     if (key === '') {
       throw new DeveloperError('leyyo.cache.invalid-key', 'A cache key is not empty', {
-        cache: this.name,
+        connection: this.name,
+        driver: this.tech,
         hint: 'Keys are written as <prefix>:<key>; an empty key would address the prefix itself.',
         fix: 'Give a key that names the entry, e.g. `order:${id}`.',
       });
@@ -1179,7 +1188,7 @@ export abstract class CacheBase<
       }
     }
     if (!this.isConnected) {
-      const error = new CacheUnavailableError({ cache: this.name, op });
+      const error = new CacheUnavailableError({ connection: this.name, driver: this.tech, op });
       connection?.report(error);
       throw error;
     }
@@ -1201,10 +1210,15 @@ export abstract class CacheBase<
       return e;
     }
     if (this.isCommandTimeout(e)) {
-      return CacheTimeoutError.from(e, { cache: this.name, op, timeoutMs: this.commandTimeoutMs });
+      return CacheTimeoutError.from(e, {
+        connection: this.name,
+        driver: this.tech,
+        op,
+        timeoutMs: this.commandTimeoutMs,
+      });
     }
     const cls = this.errorClassOf?.(e) ?? CacheUnavailableError;
-    return cls.from(e, { cache: this.name, op });
+    return cls.from(e, { connection: this.name, driver: this.tech, op });
   }
 
   /**
@@ -1264,7 +1278,7 @@ export abstract class CacheBase<
         // The command may still end; its result has no one to go to.
         pending.catch(() => undefined);
         this.commandTimedOut(op);
-        reject(new CacheTimeoutError({ cache: this.name, op, timeoutMs }));
+        reject(new CacheTimeoutError({ connection: this.name, driver: this.tech, op, timeoutMs }));
       }, timeoutMs);
     });
     try {

@@ -258,13 +258,13 @@ leyyo/common-mono.
 
 The error classes the package defines.
 
-| Error                   | Extends                   | Message                                                                         |
-| ----------------------- | ------------------------- | ------------------------------------------------------------------------------- |
-| `CacheUnavailableError` | `ServiceUnavailableError` | Cache {{cache}} is unavailable ({{op}})                                         |
-| `CacheTimeoutError`     | `GatewayTimeoutError`     | Cache {{cache}} did not answer in {{timeoutMs}} ms ({{op}})                     |
-| `CacheQuotaError`       | `TooManyRequestsError`    | Cache {{cache}} refused the command: a limit was reached ({{op}})               |
-| `CacheConflictError`    | `ConflictError`           | Cache {{cache}} could not write a key that other writers kept changing ({{op}}) |
-| `CacheServerError`      | `BaseError`               | Cache {{cache}} refused the command ({{op}})                                    |
+| Error                   | Extends                   | Message                                                                              |
+| ----------------------- | ------------------------- | ------------------------------------------------------------------------------------ |
+| `CacheUnavailableError` | `ServiceUnavailableError` | Cache {{connection}} is unavailable ({{op}})                                         |
+| `CacheTimeoutError`     | `GatewayTimeoutError`     | Cache {{connection}} did not answer in {{timeoutMs}} ms ({{op}})                     |
+| `CacheQuotaError`       | `TooManyRequestsError`    | Cache {{connection}} refused the command: a limit was reached ({{op}})               |
+| `CacheConflictError`    | `ConflictError`           | Cache {{connection}} could not write a key that other writers kept changing ({{op}}) |
+| `CacheServerError`      | `BaseError`               | Cache {{connection}} refused the command ({{op}})                                    |
 
 ## Developer error codes
 

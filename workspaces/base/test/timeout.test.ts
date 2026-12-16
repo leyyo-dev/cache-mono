@@ -28,7 +28,7 @@ async function lostOf(name: string, commandTimeoutMs?: number): Promise<CacheMem
     name,
     open: () => memory.connect(),
     probe: () => memory.ping(),
-    unavailable: () => new CacheUnavailableError({ cache: name, op: 'down' }),
+    unavailable: () => new CacheUnavailableError({ connection: name, op: 'down' }),
   });
   const never = (): Promise<never> => new Promise<never>(() => undefined);
   Object.assign(memory as unknown as Record<string, unknown>, { readOne: never, sendPing: never });
@@ -45,7 +45,7 @@ describe('command timeout', () => {
     const memory = await lostOf('slow', 50);
     const error = await testTool.rejectionOf(() => memory.get('a'));
     assert.ok(error instanceof CacheTimeoutError);
-    testMatch.like(error.params, { cache: 'slow', op: 'get' });
+    testMatch.like(error.params, { connection: 'slow', op: 'get' });
     assert.equal(connections.find('cache', 'slow')?.isUp, true);
   });
 

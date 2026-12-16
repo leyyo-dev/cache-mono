@@ -136,7 +136,8 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
         'leyyo.cache.not-open',
         'The Memcached client exists once the connection is opened',
         {
-          cache: this.name,
+          connection: this.name,
+          driver: this.tech,
           hint: 'The client is made when the connection opens: at bootstrap for an eager connection, else on its first command.',
           fix: 'Await connection.connect() before reading .native, read it after a command, or open the connection at start with .configure({ eager: true }) (CACHE_MEMCACHED_EAGER=true); check isConnected when unsure.',
         },
@@ -315,7 +316,12 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
       }
     }
     // Other writers kept changing the key: a conflict, never a lost connection (`dsr.10.2`).
-    throw new CacheConflictError({ cache: this.name, op: 'deleteIfEqual', attempts: MAX_ATTEMPTS });
+    throw new CacheConflictError({
+      connection: this.name,
+      driver: this.tech,
+      op: 'deleteIfEqual',
+      attempts: MAX_ATTEMPTS,
+    });
   }
 
   protected async addMembers(
@@ -401,7 +407,12 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
   private _assertWritten(isWritten: boolean | undefined, op: string): void {
     if (isWritten === undefined) {
       // Other writers kept changing the key: a conflict, never a lost connection (`dsr.10.2`).
-      throw new CacheConflictError({ cache: this.name, op, attempts: MAX_ATTEMPTS });
+      throw new CacheConflictError({
+        connection: this.name,
+        driver: this.tech,
+        op,
+        attempts: MAX_ATTEMPTS,
+      });
     }
   }
 
@@ -470,7 +481,8 @@ export class CacheMemcached extends CacheBase<MemcacheClient, CacheMemcachedOpti
         'leyyo.cache.memcached.invalid-key',
         'A Memcached key, with its prefix, is at most 250 bytes without whitespace or control characters',
         {
-          cache: this.name,
+          connection: this.name,
+          driver: this.tech,
           bytes: Buffer.byteLength(key),
           hint: 'Memcached takes keys of at most 250 bytes, the prefix and its colon included, without spaces or control characters.',
           fix: 'Shorten the key or the prefix (CACHE_MEMCACHED_PREFIX), and leave whitespace out of it: build keys from ids, e.g. `order:${id}`, or hash a long part.',

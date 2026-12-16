@@ -9,6 +9,6 @@ import { FQN } from '../namespace.ts';
  * and go on with the store.
  */
 @ErrorDef(FQN, {
-  message: 'Cache {{cache}} refused the command: a limit was reached ({{op}})',
+  message: 'Cache {{connection}} refused the command: a limit was reached ({{op}})',
 })
 export class CacheQuotaError extends TooManyRequestsError {}

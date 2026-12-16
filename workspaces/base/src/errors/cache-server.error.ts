@@ -7,6 +7,6 @@ import { FQN } from '../namespace.ts';
  * refused command. The server was reached, so the connection stays up (`dsr.10.1`).
  */
 @ErrorDef(FQN, {
-  message: 'Cache {{cache}} refused the command ({{op}})',
+  message: 'Cache {{connection}} refused the command ({{op}})',
 })
 export class CacheServerError extends BaseError {}
