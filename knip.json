@@ -6,6 +6,9 @@
     },
     "workspaces/aside": {
       "ignoreDependencies": ["tslib"]
+    },
+    "workspaces/upstash": {
+      "ignoreDependencies": ["tslib"]
     }
   }
 }

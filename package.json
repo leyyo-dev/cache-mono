@@ -27,7 +27,8 @@
     "workspaces/aside",
     "workspaces/redis",
     "workspaces/ioredis",
-    "workspaces/memcached"
+    "workspaces/memcached",
+    "workspaces/upstash"
   ],
   "engines": {
     "node": ">=24"

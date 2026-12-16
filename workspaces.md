@@ -3,6 +3,7 @@
 - @leyyo/cache-redis
 - @leyyo/cache-ioredis
 - @leyyo/cache-memcached
+- @leyyo/cache-upstash
 - @leyyo/cache-valkey
 - @leyyo/cache-node
 - @leyyo/cache-lru

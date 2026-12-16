@@ -1,0 +1,9 @@
+{
+  "leyyo.cache.upstash.CacheUpstashConfig": "2.0.0",
+  "leyyo.cache.upstash.CacheUpstashConfig.commandTimeoutMs": "2.0.0",
+  "leyyo.cache.upstash.CacheUpstashConfig.eager": "2.0.0",
+  "leyyo.cache.upstash.CacheUpstashConfig.insecure": "2.0.0",
+  "leyyo.cache.upstash.CacheUpstashConfig.prefix": "2.0.0",
+  "leyyo.cache.upstash.CacheUpstashConfig.token": "2.0.0",
+  "leyyo.cache.upstash.CacheUpstashConfig.url": "2.0.0"
+}

@@ -8,7 +8,7 @@ of its `docs/design.md`).
 
 - `@leyyo/cache`: the cache connection of the `cache` area (a data source, the leyyo `dsr` rule):
   strings under keys with a TTL, plus the few atomic steps that cache-aside needs (`setIfNewer`,
-  `retire`, `setLinked`, `follow`, `purge`). Drivers: Redis (`redis`, `ioredis`), Memcached, and
+  `retire`, `setLinked`, `follow`, `purge`). Drivers: Redis (`redis`, `ioredis`), Upstash Redis over REST (`upstash`, the same scripts), Memcached, and
   `CacheMemory` for tests.
 - `@leyyo/cache-aside`: cache-aside with negative entries over any connection, as `CacheAside`
   and as `@Cacheable` / `@CacheEvict` on service methods.

@@ -39,6 +39,7 @@ workspace versions on its own.
 | redis     | `workspaces/redis`     | `@leyyo/cache-redis`     | the Redis driver, through node-redis                                                |
 | ioredis   | `workspaces/ioredis`   | `@leyyo/cache-ioredis`   | the Redis driver, through ioredis                                                   |
 | memcached | `workspaces/memcached` | `@leyyo/cache-memcached` | the Memcached driver, through memcache-client                                       |
+| upstash   | `workspaces/upstash`   | `@leyyo/cache-upstash`   | the Upstash Redis driver, over its REST API (`@upstash/redis`)                      |
 | aside     | `workspaces/aside`     | `@leyyo/cache-aside`     | cache-aside with negative entries over any cache driver, one load per key at a time |
 
 A driver loads its library (node-redis, ioredis, memcache-client) only when its connection opens,
@@ -47,12 +48,12 @@ one (cache-t158, cache-t176, cache-t177, cache-t178).
 
 ## Commands
 
-| Command                    | What it does                                                                                                                          |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run check`            | typecheck, lint, format check, knip and the tests                                                                                     |
-| `npm run build`            | builds every workspace into its `dist/`                                                                                               |
-| `npm test`                 | runs the tests; each driver suite runs only when its server is set (`CACHE_REDIS_URL`, `CACHE_IOREDIS_URL`, `CACHE_MEMCACHED_SERVER`) |
-| `npm run test:dist`        | runs the tests against the built `dist/` output                                                                                       |
-| `npm run fix`              | formats and fixes lint problems                                                                                                       |
-| `leyyo commit "<message>"` | commits everything, raising the version of every workspace when needed                                                                |
-| `leyyo publish`            | pushes, tests, builds and publishes every workspace the registry lacks                                                                |
+| Command                    | What it does                                                                                                                                               |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`            | typecheck, lint, format check, knip and the tests                                                                                                          |
+| `npm run build`            | builds every workspace into its `dist/`                                                                                                                    |
+| `npm test`                 | runs the tests; each driver suite runs only when its server is set (`CACHE_REDIS_URL`, `CACHE_IOREDIS_URL`, `CACHE_MEMCACHED_SERVER`, `CACHE_UPSTASH_URL`) |
+| `npm run test:dist`        | runs the tests against the built `dist/` output                                                                                                            |
+| `npm run fix`              | formats and fixes lint problems                                                                                                                            |
+| `leyyo commit "<message>"` | commits everything, raising the version of every workspace when needed                                                                                     |
+| `leyyo publish`            | pushes, tests, builds and publishes every workspace the registry lacks                                                                                     |
