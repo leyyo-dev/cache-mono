@@ -44,7 +44,7 @@ export class CacheHost {
     list.forEach((c) => c.$leyyo.options());
     const specs = list.map((c) => this._specOf(c));
     specs.forEach((s) => connections.register(s));
-    await Promise.all(specs.map((s) => connections.start(s)));
+    await connections.startAll(specs);
     this._registerChecks();
   }
 
