@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.23 (2026-12-16)
+
+flightScope request: single flight per call for edge runtimes (cache-18)
+
 ## 2.0.22 (2026-12-07)
 
 Raise the base floors of the drivers to the names they import

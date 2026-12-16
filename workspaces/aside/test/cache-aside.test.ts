@@ -1,7 +1,7 @@
 import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { DeveloperError, hub } from '@leyyo/core';
+import { asl, DeveloperError, hub } from '@leyyo/core';
 import { cache, CacheQuotaError, CacheServerError } from '@leyyo/cache';
 import { CacheMemory } from '@leyyo/cache/testing';
 import { CacheAside } from '@leyyo/cache-aside';
@@ -679,6 +679,64 @@ describe('local layer', () => {
         ['3', undefined],
       ]),
     );
+  });
+
+  test('[cache-t202] flightScope request joins the reads of one call and its forks, never of another call (cache-18)', async () => {
+    const loads: string[] = [];
+    let release = (): void => undefined;
+    const make = (flightScope: 'process' | 'request'): CacheAside<Product> => {
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return new CacheAside<Product>({
+        name: 'product',
+        cache: false,
+        local: { maxEntries: 10 },
+        flightScope,
+        load: async (id) => {
+          loads.push(id);
+          await gate;
+          return { id, code: 'ABC' };
+        },
+      });
+    };
+    const inCall = <R>(work: () => Promise<R>): Promise<R> => asl.run('test', work);
+    const readsOf = (products: CacheAside<Product>): Promise<unknown>[] => [
+      inCall(() =>
+        Promise.all([
+          products.read('1'),
+          products.read('1'),
+          asl.fork('job', () => products.read('1')),
+        ]),
+      ),
+      inCall(() => products.read('1')),
+    ];
+    // Per call: one load for the first call and its fork, one for the other call.
+    const scoped = make('request');
+    const scopedReads = readsOf(scoped);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    testMatch.same(loads, ['1', '1']);
+    release();
+    await Promise.all(scopedReads);
+    // The process (the default): one load for both calls.
+    loads.length = 0;
+    const shared = make('process');
+    const sharedReads = readsOf(shared);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    testMatch.same(loads, ['1']);
+    release();
+    await Promise.all(sharedReads);
+    // A forget of another call cannot drop the load of this one: its value is answered but not
+    // kept, so the next read loads again.
+    loads.length = 0;
+    const forgotten = make('request');
+    const read = inCall(() => forgotten.read('2'));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await inCall(() => forgotten.forget(['2']));
+    release();
+    testMatch.same(await read, { id: '2', code: 'ABC' });
+    testMatch.same(await inCall(() => forgotten.read('2')), { id: '2', code: 'ABC' });
+    testMatch.same(loads, ['2', '2']);
   });
 
   test('[cache-t149] broadcast: a forget is published, and every pod drops the ids it hears', async () => {

@@ -78,6 +78,11 @@ await bikes.forget(['42']);
   of the options replace it; their text never starts with `!`, the mark of "not found" (cache-t29).
 - Reads of one id at the same time in the process call the loader once and share its answer and
   its error. `readMany` asks the cache once and calls `loadMany` once for the rest.
+- `flightScope: 'request'` shares a load only among the reads of one call (its `asl` context and
+  the forks of it), for a runtime where a promise of another request may not be awaited (Cloudflare
+  Workers): two requests load the id once each. A `forget` there cannot drop the loads of other
+  calls, so a load during which any `forget` came is answered but not kept locally (cache-t202).
+  Outside a call it is the default, `process`.
 - `forget` is the invalidation of every write (update, delete, insert, upsert): a value and its
   entry of "not found" share the key. It is by id only. It retires the key with the time of the call
   (`retire`), and every load writes with the time it started (`setIfNewer`), so a load that began

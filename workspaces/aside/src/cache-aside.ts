@@ -1,4 +1,4 @@
-import { BaseError, DeveloperError, hub, logger } from '@leyyo/core';
+import { asl, BaseError, DeveloperError, hub, logger, token } from '@leyyo/core';
 import {
   cache,
   CacheConflictError,
@@ -60,6 +60,13 @@ export interface CacheAsideOptions<T> {
    * further apart than this, such a load wins over the `forget` until the TTL ends.
    */
   readonly clockSkewMs?: number;
+  /**
+   * Where a load of an id is shared (single flight): `process` (the default) joins every read of
+   * the id in the process; `request` only the reads of one call (its context of `asl` and the
+   * forks of it), for a runtime where a promise of another request may not be awaited, such as
+   * Cloudflare Workers (cache-18, `docs/edge.md`). Outside a call it is `process`.
+   */
+  readonly flightScope?: 'process' | 'request';
   /**
    * Turns a value into the text kept in the cache; tagged JSON by default, which keeps `Date` and
    * `bigint` (`cacheAsideCodec.serialize`). The text never starts with `!` (the mark of "not
@@ -183,6 +190,17 @@ const CACHE_FAILURES = [
   CacheServerError,
 ] as const;
 
+/** The loads running in one scope: by id, and by link and key. */
+interface Flights<T> {
+  readonly values: Map<string, Promise<T | undefined>>;
+  readonly links: Map<string, Promise<T | undefined>>;
+}
+
+/** The loads of each cache-aside in one call (`flightScope: 'request'`), kept in its context. */
+const REQUEST_FLIGHTS = token<Map<object, Flights<unknown>>>('leyyo.cache.aside.RequestFlights', {
+  snapshot: 'omit',
+});
+
 /** A read of the cache server running; a `forget` of its id overtakes it. */
 interface CacheRead {
   isOvertaken: boolean;
@@ -225,10 +243,13 @@ export class CacheAside<T> {
   private readonly _ttl: number;
   private readonly _missingTtl: number;
   private readonly _clockSkewMs: number;
-  /** The loads running, by id: one per id at a time in the process. */
-  private readonly _flights = new Map<string, Promise<T | undefined>>();
-  /** The loads by a secondary key running, by link and key. */
-  private readonly _linkFlights = new Map<string, Promise<T | undefined>>();
+  /** The loads running in the process: one per id and one per link and key at a time. */
+  private readonly _processFlights: Flights<T> = { values: new Map(), links: new Map() };
+  /**
+   * The `forget` calls so far: with `flightScope: 'request'` a `forget` cannot drop the loads of
+   * other calls, so a load keeps its value locally only when no `forget` came during it.
+   */
+  private _forgets = 0;
   /** The local layer, least recently read first (a `Map` keeps the order of insertion). */
   private readonly _local = new Map<string, LocalEntry<T>>();
   /**
@@ -460,7 +481,8 @@ export class CacheAside<T> {
       return undefined;
     }
     const flight = `${link}\u0000${key}`;
-    const running = this._linkFlights.get(flight);
+    const linkFlights = this._linkFlights;
+    const running = linkFlights.get(flight);
     if (running !== undefined) {
       return running;
     }
@@ -490,11 +512,11 @@ export class CacheAside<T> {
       })
       .finally(() => {
         // `forget` may have dropped this flight and a newer one may run.
-        if (this._linkFlights.get(flight) === loading) {
-          this._linkFlights.delete(flight);
+        if (linkFlights.get(flight) === loading) {
+          linkFlights.delete(flight);
         }
       });
-    this._linkFlights.set(flight, loading);
+    linkFlights.set(flight, loading);
     return loading;
   }
 
@@ -747,13 +769,15 @@ export class CacheAside<T> {
       return running;
     }
     const revision = Date.now();
+    const forgets = this._forgets;
+    const flights = this._flights;
     // Set right after the load starts; read only after it ended.
     const self: { loading?: Promise<T | undefined> } = {};
     const loading: Promise<T | undefined> = (async (): Promise<T | undefined> => {
       const value = await (load === undefined ? this._options.load(id) : load());
       // A `forget` during the load dropped this flight: the value may be old, the local layer
       // does not keep it (the cache keeps it only if no forget retired the key).
-      if (this._flights.get(id) === self.loading) {
+      if (flights.get(id) === self.loading && this._isUnforgotten(forgets)) {
         this._keepLocal(id, value);
       }
       if (connection !== undefined) {
@@ -762,12 +786,12 @@ export class CacheAside<T> {
       return value;
     })().finally(() => {
       // `forget` may have dropped this flight and a newer one may run.
-      if (this._flights.get(id) === loading) {
-        this._flights.delete(id);
+      if (flights.get(id) === loading) {
+        flights.delete(id);
       }
     });
     self.loading = loading;
-    this._flights.set(id, loading);
+    flights.set(id, loading);
     return loading;
   }
 
@@ -778,13 +802,15 @@ export class CacheAside<T> {
     loadMany: (ids: readonly string[]) => Promise<ReadonlyMap<string, T>>,
   ): Promise<ReadonlyMap<string, T>> {
     const revision = Date.now();
+    const forgets = this._forgets;
+    const scope = this._flights;
     // The flight of each id of this batch, filled right after the load starts.
     const flights = new Map<string, Promise<T | undefined>>();
     const batch = (async (): Promise<ReadonlyMap<string, T>> => {
       const found = await loadMany(ids);
       for (const id of ids) {
         // Only the ids no `forget` dropped meanwhile (their flight is still this batch's).
-        if (flights.get(id) === this._flights.get(id)) {
+        if (flights.get(id) === scope.get(id) && this._isUnforgotten(forgets)) {
           this._keepLocal(id, found.get(id));
         }
       }
@@ -801,13 +827,13 @@ export class CacheAside<T> {
       const one: Promise<T | undefined> = batch
         .then((found) => found.get(id))
         .finally(() => {
-          if (this._flights.get(id) === one) {
-            this._flights.delete(id);
+          if (scope.get(id) === one) {
+            scope.delete(id);
           }
         });
       // A failing batch rejects its caller; the waiting single reads get the same error.
       one.catch(() => undefined);
-      this._flights.set(id, one);
+      scope.set(id, one);
       flights.set(id, one);
     }
     return batch;
@@ -858,11 +884,46 @@ export class CacheAside<T> {
     }
   }
 
+  /** The loads running by id in the scope of the read (`flightScope`). */
+  private get _flights(): Map<string, Promise<T | undefined>> {
+    return this._scope().values;
+  }
+
+  /** The loads by a secondary key running in the scope of the read, by link and key. */
+  private get _linkFlights(): Map<string, Promise<T | undefined>> {
+    return this._scope().links;
+  }
+
+  /** The loads of the process, or of the active call with `flightScope: 'request'`. */
+  private _scope(): Flights<T> {
+    if (this._options.flightScope !== 'request' || !asl.isActive) {
+      return this._processFlights;
+    }
+    let all = asl.find(REQUEST_FLIGHTS);
+    if (all === undefined) {
+      all = new Map();
+      // The map itself is copied into the forks of the call, so they share its loads.
+      asl.set(REQUEST_FLIGHTS, all);
+    }
+    let own = all.get(this) as Flights<T> | undefined;
+    if (own === undefined) {
+      own = { values: new Map(), links: new Map() };
+      all.set(this, own);
+    }
+    return own;
+  }
+
+  /** Whether no `forget` came since `forgets` was read, where a `forget` cannot drop the loads. */
+  private _isUnforgotten(forgets: number): boolean {
+    return this._options.flightScope !== 'request' || this._forgets === forgets;
+  }
+
   /**
    * Drops ids from the local layer and from the loads running, so the next read loads again; the
    * reads of the cache server running for them are overtaken.
    */
   private _forgetLocal(ids: readonly string[]): void {
+    this._forgets++;
     for (const id of ids) {
       this._local.delete(id);
       this._flights.delete(id);
