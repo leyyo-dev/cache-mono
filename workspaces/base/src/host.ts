@@ -77,8 +77,9 @@ export class CacheHost {
   async close(call?: HookCall): Promise<void> {
     connections.stop('cache');
     const timeoutMs = Math.max(1, Math.floor((call?.timeoutMs ?? DEFAULT_SHUTDOWN_MS) / 2));
+    // A close builds nothing: a setup left without .attach() was never started.
     await Promise.all(
-      cache.list().map(async (connection) => {
+      cache.$leyyo.attached().map(async (connection) => {
         const fields = { area: 'cache', connection: connection.name };
         const disconnecting = Promise.resolve()
           .then(() => connection.close(timeoutMs))
