@@ -2,16 +2,8 @@ import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { Config, ConfigLoadError, config, connections, Field, testResets } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
-import {
-  CacheHost,
-  CacheSetup,
-  CacheUnavailableError,
-  cache,
-  type CacheOptions,
-  type CacheSettings,
-} from '@leyyo/cache';
+import { CacheHost, CacheSetup, cache, type CacheOptions, type CacheSettings } from '@leyyo/cache';
 import { CacheMemory, type CacheMemoryOptions } from '@leyyo/cache/testing';
-import { FlakyMemory } from './flaky.ts';
 
 afterEach(async () => {
   connections.$testReset();
@@ -19,26 +11,6 @@ afterEach(async () => {
   config.$testReset();
   await testResets.$testRun();
 });
-
-/** A memory cache that counts its opens, like a driver that connects to a server. */
-class CountingMemory extends FlakyMemory {
-  opens = 0;
-
-  static counting(name?: string): CacheSetup<CountingMemory, CacheMemoryOptions> {
-    return new CacheSetup<CountingMemory, CacheMemoryOptions>(
-      name,
-      (settings, n) => new CountingMemory(n, settings),
-      undefined,
-    );
-  }
-
-  protected override async open(): Promise<void> {
-    this.opens += 1;
-    // A connect takes a moment, so concurrent first commands meet while it is in flight.
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    await super.open();
-  }
-}
 
 @Config('cache.test.LazyMemoryConfig', { prefix: 'CACHE_LAZY_MEMORY', onDemand: true })
 class LazyMemoryConfig implements CacheOptions {
@@ -69,30 +41,6 @@ class LazyMemory extends CacheMemory {
 }
 
 describe('a cache connection opened on its first command', () => {
-  test('[cache-t154] a connection that is not eager stays idle at start; its first commands share one open', async () => {
-    config.load({ sources: [testTool.source()] });
-    const infra = testTool.infra();
-    const orders = CountingMemory.counting('orders').configure({ eager: false }).attach();
-    assert.equal(orders.direction, 'outbound');
-    const host = new CacheHost();
-    await host.connect();
-    const connection = connections.find('cache', 'orders');
-    assert.equal(connection?.direction, 'outbound');
-    assert.equal(connection.isEager, false);
-    assert.equal(connection.isIdle, true);
-    assert.equal(orders.isConnected, false);
-    assert.equal(orders.opens, 0);
-    // The health check takes the registered connection, which readiness counts healthy while idle.
-    assert.equal(infra.checks.get('cache-orders')?.connection, connection);
-    await Promise.all([orders.set('a', '1', 60), orders.get('a'), orders.get('b')]);
-    assert.equal(orders.opens, 1);
-    assert.equal(orders.isConnected, true);
-    assert.equal(connection.isIdle, false);
-    assert.equal(await orders.get('a'), '1');
-    assert.equal(orders.opens, 1);
-    await host.close();
-  });
-
   test('[cache-t155] the memory cache opens at start by default; CACHE_EAGER wins over the eager of a connection', async () => {
     config.load({ sources: [testTool.source()] });
     const memory = CacheMemory.create('memory').configure({}).attach();
@@ -155,23 +103,5 @@ describe('a cache connection opened on its first command', () => {
     await again.connect();
     assert.equal(eager.isConnected, true);
     await again.close();
-  });
-
-  test('[cache-t157] a first open that fails fails the command with CacheUnavailableError; a required connection tries again on its next command', async () => {
-    config.load({ sources: [testTool.source()] });
-    const orders = CountingMemory.counting('orders').configure({ eager: false }).attach();
-    const host = new CacheHost();
-    await host.connect();
-    orders.failOpen = true;
-    await assert.rejects(orders.get('a'), CacheUnavailableError);
-    assert.equal(orders.isConnected, false);
-    orders.failOpen = false;
-    assert.equal(await orders.get('a'), undefined);
-    assert.equal(orders.isConnected, true);
-    assert.equal(orders.opens, 2);
-    await host.close();
-    // Closed at shutdown: a later command never opens it again.
-    await assert.rejects(orders.get('a'), CacheUnavailableError);
-    assert.equal(orders.opens, 2);
   });
 });

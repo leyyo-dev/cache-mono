@@ -9,8 +9,8 @@ dataSourceContractSuite(11, {
   area: 'cache',
   tech: 'memory',
   pool: cache,
-  // The contract opens every connection at bootstrap: eager, as before a connection opened on its
-  // first command (broker-308); the lazy open is covered by cache-t154 and the tests after it.
+  // The contract opens every connection at bootstrap: eager; `lazy` tests the open on the first
+  // command (dsr.3.8), cache-t155 and cache-t156 what is the area's own.
   setup: (name) => FlakyMemory.flaky(name).configure({ eager: true }),
   bare: (name) => FlakyMemory.flaky(name),
   host: () => new CacheHost(),
@@ -23,6 +23,18 @@ dataSourceContractSuite(11, {
     (connection as FlakyMemory).isDropped = isDropped;
   },
   infra: true,
+  lazy: {
+    setup: (name) => FlakyMemory.flaky(name).configure({ eager: false }),
+    hold: (connection) => {
+      let release = (): void => undefined;
+      (connection as FlakyMemory).openGate = new Promise((resolve) => {
+        release = resolve;
+      });
+      return () => {
+        release();
+      };
+    },
+  },
   reset: () => {
     connections.$testReset();
     // Forgets the metrics; they are created again at their first use.

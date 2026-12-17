@@ -8,6 +8,8 @@ import { CacheMemory, type CacheMemoryOptions } from '@leyyo/cache/testing';
 export class FlakyMemory extends CacheMemory {
   failOpen = false;
   isDropped = false;
+  /** Holds the next open until it settles, so first commands surely meet while it opens. */
+  openGate: Promise<void> | undefined;
 
   static flaky(name?: string): CacheSetup<FlakyMemory, CacheMemoryOptions> {
     return new CacheSetup<FlakyMemory, CacheMemoryOptions>(
@@ -17,12 +19,13 @@ export class FlakyMemory extends CacheMemory {
     );
   }
 
-  protected override open(): Promise<void> {
+  protected override async open(): Promise<void> {
     if (this.failOpen) {
-      return Promise.reject(
-        new CacheUnavailableError({ connection: this.name, driver: this.tech, op: 'connect' }),
-      );
+      throw new CacheUnavailableError({ connection: this.name, driver: this.tech, op: 'connect' });
     }
+    const gate = this.openGate;
+    this.openGate = undefined;
+    await gate;
     return super.open();
   }
 
