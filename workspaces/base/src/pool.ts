@@ -1,4 +1,5 @@
 import { dataSourcePools, DeveloperError, type DataSourcePool } from '@leyyo/core';
+import { cacheAttachWatch } from './attach-watch.ts';
 import type { CacheBase } from './base.ts';
 import { cacheHooks, type CacheHook } from './hooks.ts';
 
@@ -13,6 +14,10 @@ export type CachePool = DataSourcePool<CacheBase, CacheHook>;
 export const cache: CachePool = dataSourcePools.create<CacheBase, CacheHook>({
   hooks: cacheHooks,
   resetKey: 'leyyo.cache.cache',
+  // One attached after the host started joins the lifecycle too (record-39).
+  onAdd: (connection) => {
+    cacheAttachWatch.added(connection);
+  },
   errors: {
     notFound: (name) =>
       new DeveloperError('leyyo.cache.not-found', 'No cache connection of this name', {

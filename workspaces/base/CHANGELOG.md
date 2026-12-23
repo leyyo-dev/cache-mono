@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.43 (2026-12-23)
+
+cache: a source attached after the host's bootstrap is opened, checked and closed by the host (record-39)
+
 ## 2.0.42 (2026-12-23)
 
 cache: connect and close answer with the cache errors on every driver, pinned by cacheDownSuite (cache-207)

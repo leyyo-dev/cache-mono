@@ -137,3 +137,25 @@ unless set, so services that share a server never meet either.
 - `close()` maps a failing shutdown the same way (op `close`). No driver of the repository lets one
   out today (each drops the connection instead); the mapping is for a driver that does. Decision
   of the agent that did cache-207.
+
+## 10. A connection attached after the host started (2026-12-23, record-39)
+
+- A connection attached after `CacheHost.connect` ran (decided 2026-12-23, record-39, the agent's own
+  decision, the same design as `SqlHost` of sql-mono and `RecordStoreHost` of record-mono): the
+  host opens what is attached late, instead of the application declaring `before: [CacheHost]` on
+  its hook (which works, and stays allowed). Before, such a connection was never registered with
+  `connections`, had no health check, was never opened when eager, and its first command failed as
+  unavailable. The pool tells the host of every attach through `onAdd` of its spec and
+  `cacheAttachWatch` (`src/attach-watch.ts`, internal; the host watches from the moment it took its
+  list until its shutdown hook). The host registers it with `connections` in the attach itself,
+  so its first command opens it (`ensureOpen`, one shared open) whichever hook uses it first, and
+  gives it its health check; reading its config and `connections.start` (the open of an eager one)
+  run in the background. `CacheHost.connectLate`, a hook of `ready` and of `verify` (after every
+  ready hook), waits for them and throws the first failure, so a wrong config or an eager required
+  one that cannot open fails the start with its own error, never silently. After `verify` nothing
+  waits: the failure is logged as an error (`a cache connection attached after the start failed`) and the command fails with it; the next one
+  tries again. The shutdown hook closes everything attached, late ones included, and ends the
+  watch: one attached after it is not opened. Not covered: a host that is itself first loaded
+  inside a hook (a plain `import()` with no static import of `@leyyo/cache` anywhere) has no
+  bootstrap hook in that start, so nothing watches. The helper shared by the hosts in
+  `@leyyo/core` is still open (record-39 of leyyo/common-mono).

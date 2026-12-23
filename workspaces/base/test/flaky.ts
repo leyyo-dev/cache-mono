@@ -10,6 +10,8 @@ export class FlakyMemory extends CacheMemory {
   isDropped = false;
   /** Holds the next open until it settles, so first commands surely meet while it opens. */
   openGate: Promise<void> | undefined;
+  /** How many times the open ran to its end. */
+  opens = 0;
 
   static flaky(name?: string): CacheSetup<FlakyMemory, CacheMemoryOptions> {
     return new CacheSetup<FlakyMemory, CacheMemoryOptions>(
@@ -26,7 +28,8 @@ export class FlakyMemory extends CacheMemory {
     const gate = this.openGate;
     this.openGate = undefined;
     await gate;
-    return super.open();
+    await super.open();
+    this.opens += 1;
   }
 
   protected override sendPing(): Promise<void> {
