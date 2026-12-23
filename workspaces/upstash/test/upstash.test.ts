@@ -5,6 +5,7 @@ import { config, envSource } from '@leyyo/core';
 import { CacheServerError } from '@leyyo/cache';
 import { cacheSuite } from '@leyyo/cache-testing';
 import { CacheUpstash, CacheUpstashConfig } from '@leyyo/cache-upstash';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against a real database, or the REST emulator ly-upstash over ly-redis, when
 // CACHE_UPSTASH_URL is set; skipped otherwise.
@@ -17,6 +18,11 @@ const optionsOf = (prefix: string) => {
 };
 
 describe.skipIf(!isSet)('upstash', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/cache-upstash',
+    target: 'Upstash Redis REST emulator over Redis 8 (hiett/serverless-redis-http:latest)',
+    kind: 'emulator',
+  });
   beforeAll(() => {
     config.load({ sources: [envSource()] });
   });
@@ -25,6 +31,11 @@ describe.skipIf(!isSet)('upstash', () => {
 });
 
 describe.skipIf(!isSet)('upstash only', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/cache-upstash',
+    target: 'Upstash Redis REST emulator over Redis 8 (hiett/serverless-redis-http:latest)',
+    kind: 'emulator',
+  });
   beforeAll(() => {
     config.load({ sources: [envSource()] });
   });

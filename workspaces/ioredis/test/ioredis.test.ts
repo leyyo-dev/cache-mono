@@ -5,6 +5,7 @@ import { config, connections, envSource } from '@leyyo/core';
 import { cache, CacheServerError, CacheUnavailableError } from '@leyyo/cache';
 import { cacheSuite } from '@leyyo/cache-testing';
 import { CacheIoredis, CacheIoredisConfig } from '@leyyo/cache-ioredis';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against a real server when CACHE_IOREDIS_URL is set (locally ly-redis); skipped
 // otherwise.
@@ -14,6 +15,11 @@ const isSet = testTool.envOf('CACHE_IOREDIS')['url'] !== undefined;
 const optionsOf = (prefix: string) => ({ url: config.get(CacheIoredisConfig).url, prefix });
 
 describe.skipIf(!isSet)('ioredis', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/cache-ioredis',
+    target: 'Redis 8 (redis:8)',
+    kind: 'container',
+  });
   beforeAll(() => {
     config.load({ sources: [envSource()] });
   });
@@ -22,6 +28,11 @@ describe.skipIf(!isSet)('ioredis', () => {
 });
 
 describe.skipIf(!isSet)('error replies', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/cache-ioredis',
+    target: 'Redis 8 (redis:8)',
+    kind: 'container',
+  });
   beforeAll(() => {
     config.load({ sources: [envSource()] });
   });

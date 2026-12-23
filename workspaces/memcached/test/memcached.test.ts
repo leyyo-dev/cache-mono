@@ -5,6 +5,7 @@ import { config, DeveloperError, envSource } from '@leyyo/core';
 import { CacheQuotaError } from '@leyyo/cache';
 import { cacheSuite } from '@leyyo/cache-testing';
 import { CacheMemcached, CacheMemcachedConfig } from '@leyyo/cache-memcached';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against a real server when CACHE_MEMCACHED_SERVER is set (locally ly-memcached); skipped
 // otherwise.
@@ -14,6 +15,11 @@ const isSet = testTool.envOf('CACHE_MEMCACHED')['server'] !== undefined;
 const optionsOf = (prefix: string) => ({ server: config.get(CacheMemcachedConfig).server, prefix });
 
 describe.skipIf(!isSet)('memcached', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/cache-memcached',
+    target: 'Memcached 1.6 (memcached:1.6)',
+    kind: 'container',
+  });
   beforeAll(() => {
     config.load({ sources: [envSource()] });
   });
@@ -22,6 +28,11 @@ describe.skipIf(!isSet)('memcached', () => {
 });
 
 describe.skipIf(!isSet)('memcached only', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/cache-memcached',
+    target: 'Memcached 1.6 (memcached:1.6)',
+    kind: 'container',
+  });
   beforeAll(() => {
     config.load({ sources: [envSource()] });
   });

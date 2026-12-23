@@ -86,6 +86,11 @@ standard TC39 decorators, `@leyyo/core` imported first.
   `CACHE_IOREDIS_PROXY_URL`: `ly-twemproxy`) and a Redis Cluster (`CACHE_REDIS_CLUSTER_URL`,
   `CACHE_IOREDIS_CLUSTER_URL`: `ly-redis-cluster`), each with its topology (`.proxy()`,
   `.cluster()`).
+- A run against the real servers is recorded in `docs/real-runs.json`: every suite gated on a
+  server's keys says what it runs against (`vitestKit.useRealRun(...)` of `@leyyo/test/vitest`,
+  first in its `describe`). Record with a full run, the server keys set and `LEYYO_REAL_RUNS=1`
+  (`LEYYO_REAL_RUNS=1 npm test`), never with a filter (`-t`, one file): the line counts the tests
+  that ran. Without the switch nothing is written.
 
 ## Before committing
 

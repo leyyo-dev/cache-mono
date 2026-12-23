@@ -4,6 +4,7 @@ import { testMatch, testTool } from '@leyyo/core/testing';
 import { DeveloperError } from '@leyyo/core';
 import { CacheRedis, redisSingleServer, type RedisClient } from '@leyyo/cache-redis';
 import { ErrorReply, SocketClosedUnexpectedlyError } from '@leyyo/cache-redis/sdk';
+import { vitestKit } from '@leyyo/test/vitest';
 
 const user = { area: 'search', name: 'main' };
 
@@ -99,6 +100,12 @@ const servers = { single: env['url'], cluster: env['clusterUrl'], proxy: env['pr
 // opened as a plain connection (a proxy with .proxy(), which node-redis needs to talk to it), as
 // a driver does before it knows what the server is.
 describe.skipIf(Object.values(servers).some((u) => u === undefined))('single server, live', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/cache-redis',
+    target:
+      'Redis 8, Redis Cluster 7.0.10 and Twemproxy (redis:8, grokzen/redis-cluster:7.0.10, malexer/twemproxy:latest)',
+    kind: 'container',
+  });
   test('[cache-t131] the servers answer as a single server, a cluster and a proxy', async () => {
     const kinds: Record<string, string> = {};
     for (const [kind, url] of Object.entries(servers)) {
@@ -143,6 +150,12 @@ describe('the server of a cache connection', () => {
 describe.skipIf(Object.values(servers).some((u) => u === undefined))(
   'the server of a cache connection, live',
   () => {
+    vitestKit.useRealRun({
+      package: '@leyyo/cache-redis',
+      target:
+        'Redis 8, Redis Cluster 7.0.10 and Twemproxy (redis:8, grokzen/redis-cluster:7.0.10, malexer/twemproxy:latest)',
+      kind: 'container',
+    });
     test('[cache-t133] a cluster node and a proxy are wrong for a connection set up as one server', async () => {
       const codes: Record<string, string> = {};
       for (const [kind, url] of Object.entries(servers)) {
