@@ -119,3 +119,21 @@ unless set, so services that share a server never meet either.
   gives up (`setIfNewer` keeps the value out, `retire` fails with `CacheConflictError`), and the
   entry ends with its TTL. It cannot scan, so a clear by prefix leaves the keys to their TTL.
 - Planned drivers are in `workspaces.md`; a new one comes when a use needs it.
+
+## 9. Errors of the lifecycle calls (2026-12-23, cache-207)
+
+- `connect()` and `close()` map what the driver's library throws with the mapping of the commands
+  (`_errorOf` of `CacheBase`): a server that cannot be reached is `CacheUnavailableError`, a reply
+  of the server (a refused secret) the class of `errorClassOf`, the driver's own timeout
+  `CacheTimeoutError`; an error of the platform (`ConfigLoadError`, a developer error) stays as it
+  is. Before, `connect()` gave the library's raw error (ioredis `Connection is closed.`,
+  `ECONNREFUSED` of node-redis, memcache-client and the Upstash client), while the first command on
+  the same server gave `CacheUnavailableError`: a caller had to know the driver to catch it.
+- The mapping lives in the base, which owns the lifecycle (`open` and `shut` are the drivers'), so
+  every driver, a later one too, has it without code of its own; `cacheDownSuite` pins it for each
+  driver against a closed port.
+- A `connect` aborted through its signal ends with the reason of the abort as it is: the caller
+  gave that reason and matches on it. Decision of the agent that did cache-207.
+- `close()` maps a failing shutdown the same way (op `close`). No driver of the repository lets one
+  out today (each drops the connection instead); the mapping is for a driver that does. Decision
+  of the agent that did cache-207.

@@ -78,7 +78,11 @@ standard TC39 decorators, `@leyyo/core` imported first.
   never depend on `@leyyo/app-infra`.
 - Every driver runs the shared suite of `@leyyo/cache-testing` (`cacheSuite`) against a real
   server when its server is set (`CACHE_REDIS_URL`, `CACHE_IOREDIS_URL`: `ly-redis`; `CACHE_MEMCACHED_SERVER`: `ly-memcached`; `CACHE_UPSTASH_URL`, `CACHE_UPSTASH_TOKEN`: `ly-upstash`, the REST emulator over `ly-redis`), and is skipped otherwise. The values are in the "Env" blocks of the leyyo catalog (`docker-compose/test-containers/README.md` of leyyo/docker-compose); start a container with `docker compose -f ~/projects/leyyo/docker-compose/test-containers/compose.yaml --profile <name> up -d`.
-- The Redis drivers run it again through a proxy (`CACHE_REDIS_PROXY_URL`,
+- Every driver also runs `cacheDownSuite` of `@leyyo/cache-testing` in its `test/down.test.ts`,
+  with no server: against a port nobody listens on (`127.0.0.1:1`), `connect`, `ping` and a command
+  fail with `CacheUnavailableError`. The base maps what a driver's `open` and `shut` throw
+  (`_errorOf`, as for a command), so a driver never maps them itself.
+- The Redis drivers run `cacheSuite` again through a proxy (`CACHE_REDIS_PROXY_URL`,
   `CACHE_IOREDIS_PROXY_URL`: `ly-twemproxy`) and a Redis Cluster (`CACHE_REDIS_CLUSTER_URL`,
   `CACHE_IOREDIS_CLUSTER_URL`: `ly-redis-cluster`), each with its topology (`.proxy()`,
   `.cluster()`).

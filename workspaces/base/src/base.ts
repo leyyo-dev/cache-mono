@@ -468,8 +468,10 @@ export abstract class CacheBase<
    * (`.hook(...)` of its setup) when it has any, else those of `cache.hook(...)` and of every data
    * source. A second call while one is in flight shares it. The signal of the first call and
    * connection shutdown can abort that attempt.
-   * @throws {ConfigLoadError} when the config of the connection is missing or wrong, and what the
-   * driver's library throws.
+   * @throws {ConfigLoadError} when the config of the connection is missing or wrong.
+   * @throws {CacheUnavailableError} when the server cannot be reached; a failure of the driver's
+   * library is mapped as for a command (`CacheTimeoutError`, the class of `errorClassOf`), never
+   * thrown as it is.
    */
   async connect(signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
@@ -501,7 +503,15 @@ export abstract class CacheBase<
 
   /** Opens the library's connection, then tells the hooks once; `connect` keeps it in flight. */
   private async _open(signal: AbortSignal, generation: number): Promise<void> {
-    await this.open(signal);
+    try {
+      await this.open(signal);
+    } catch (e) {
+      // An aborted open ends with the reason of its abort, as the caller gave it.
+      if (signal.aborted && e === signal.reason) {
+        throw e;
+      }
+      throw this._errorOf(e, 'connect');
+    }
     if (signal.aborted) {
       if (this._isOwnLateOpen(generation)) {
         await closing.quietly(() => this._shutWithin(this._closeLimit(), true), {
@@ -600,8 +610,8 @@ export abstract class CacheBase<
     }
     const work =
       pending === undefined
-        ? (async () => this.shut())()
-        : pending.catch(() => undefined).then(() => this.shut());
+        ? this._shut()
+        : pending.catch(() => undefined).then(() => this._shut());
     const shutting = work.finally(() => {
       if (this._shutting === shutting) {
         this._shutting = undefined;
@@ -609,6 +619,15 @@ export abstract class CacheBase<
     });
     this._shutting = shutting;
     return shutting;
+  }
+
+  /** The driver's `shut`, its failure mapped as for a command. */
+  private async _shut(): Promise<void> {
+    try {
+      await this.shut();
+    } catch (e) {
+      throw this._errorOf(e, 'close');
+    }
   }
 
   private async _shutWithin(timeoutMs: number, cleanLateOpen = false): Promise<void> {

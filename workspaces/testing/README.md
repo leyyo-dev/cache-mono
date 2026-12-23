@@ -59,6 +59,26 @@ need no Vitest (memory drivers and helpers) stay in `@leyyo/cache/testing`.
 ## Exports
 
 - `cacheSuite`: the behaviour every cache driver must have; it connects and closes the connection itself.
+- `cacheDownSuite`: what every cache driver must do when its server cannot be reached; it needs no
+  server. The factory builds a connection (not opened) to a port nobody listens on, under the name
+  it is given; the caller resets the pool after each test:
+
+  ```ts
+  import { afterEach } from 'vitest';
+  import { cache } from '@leyyo/cache';
+  import { cacheDownSuite } from '@leyyo/cache-testing';
+
+  afterEach(() => {
+    cache.$testReset();
+  });
+
+  cacheDownSuite(2, (name) =>
+    CacheRedis.create(name).configure({ url: 'redis://127.0.0.1:1', prefix: 't' }).attach(),
+  );
+  ```
+
+  `connect`, `ping` and a command fail with `CacheUnavailableError`, a second `connect` tries
+  again, and `close` after a failed `connect` ends cleanly.
 
 Types:
 

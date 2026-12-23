@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.9 (2026-12-23)
+
+cache: connect and close answer with the cache errors on every driver, pinned by cacheDownSuite (cache-207)
+
 ## 2.0.8 (2026-12-14)
 
 Add deleteIfEqual to the cache and its drivers (cache-195)

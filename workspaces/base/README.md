@@ -33,7 +33,11 @@ a limit of the server (`OOM`, `BUSY`, `LOADING`, a value too large) into `CacheQ
 write that keeps losing to other writers into `CacheConflictError` (409) and any other error reply
 of the server (`WRONGTYPE`, `READONLY`, ...) into `CacheServerError`. Only `CacheUnavailableError`
 marks a connection down (`dsr.10.1`, `dsr.10.2`); a driver maps its library's replies in
-`errorClassOf`.
+`errorClassOf`. The lifecycle calls are mapped the same way: `connect()` on a server that cannot be
+reached fails with `CacheUnavailableError` (a refused secret with `CacheServerError`), and a
+`close()` whose shutdown fails with it too, never with an error of the driver's library, which
+stays in the "Caused by" section of the stack; a `connect` aborted through its signal ends with
+the reason of the abort.
 
 ```ts
 import { cache } from '@leyyo/cache';

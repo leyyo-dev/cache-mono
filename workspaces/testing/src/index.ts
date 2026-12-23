@@ -3,3 +3,4 @@
 import './guard.ts';
 
 export { cacheSuite, type CacheSuiteFactory } from './suite.ts';
+export { cacheDownSuite, type CacheDownSuiteFactory } from './down-suite.ts';

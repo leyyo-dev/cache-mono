@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.27 (2026-12-23)
+
+cache: connect and close answer with the cache errors on every driver, pinned by cacheDownSuite (cache-207)
+
 ## 2.0.26 (2026-12-16)
 
 Errors about a connection carry connection, driver and op (dsr.10.4)

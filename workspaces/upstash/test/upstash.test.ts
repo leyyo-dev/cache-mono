@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testTool } from '@leyyo/core/testing';
 import { config, envSource } from '@leyyo/core';
+import { CacheServerError } from '@leyyo/cache';
 import { cacheSuite } from '@leyyo/cache-testing';
 import { CacheUpstash, CacheUpstashConfig } from '@leyyo/cache-upstash';
 
@@ -44,7 +45,11 @@ describe.skipIf(!isSet)('upstash only', () => {
     const wrong = CacheUpstash.create('wrong-token')
       .configure({ ...optionsOf(prefix), token: 'not-the-token' })
       .attach();
-    await assert.rejects(wrong.connect(), /Invalid token|WRONGPASS|Unauthorized/i);
+    // The connect is mapped like a command: the reply of the server is a CacheServerError, and
+    // what the server said stays in its "Caused by" section.
+    const error = await testTool.rejectionOf(() => wrong.connect());
+    assert.ok(error instanceof CacheServerError, String(error));
+    assert.match(error.stack ?? '', /Invalid token|WRONGPASS|Unauthorized/i);
     assert.equal(wrong.isConnected, false);
   });
 });

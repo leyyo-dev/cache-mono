@@ -213,11 +213,16 @@ must behave alike.
 
 **What Leyyo offers.** `CacheMemory` of `@leyyo/cache/testing` implements the whole API;
 `cacheSuite` (of `@leyyo/cache-testing`) is the tests every driver passes, run when its server is set (`CACHE_REDIS_URL`,
-`CACHE_IOREDIS_URL`, `CACHE_MEMCACHED_SERVER`).
+`CACHE_IOREDIS_URL`, `CACHE_MEMCACHED_SERVER`). `cacheDownSuite` is the tests every driver passes
+without a server, against a port nobody listens on: `connect`, `ping` and a command fail with
+`CacheUnavailableError`, never with an error of the driver's library (cache-t208 to cache-t211; the
+base's mapping of `connect` and `close` in cache-t212 to cache-t215).
 
 **What it brings.**
 
 - Unit tests run without Redis, with production semantics.
+- A caller that opens a connection itself (`connect()`) catches the same error classes as for a
+  command, whatever the driver.
 
 **cache-u15**
 

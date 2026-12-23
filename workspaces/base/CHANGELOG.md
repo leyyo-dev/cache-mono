@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.42 (2026-12-23)
+
+cache: connect and close answer with the cache errors on every driver, pinned by cacheDownSuite (cache-207)
+
 ## 2.0.41 (2026-12-18)
 
 Move the pool onto core's dataSourcePools (common-1980)
