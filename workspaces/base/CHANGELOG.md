@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.44 (2026-12-23)
+
+the host uses the core's attach watch (record-39)
+
 ## 2.0.43 (2026-12-23)
 
 cache: a source attached after the host's bootstrap is opened, checked and closed by the host (record-39)
