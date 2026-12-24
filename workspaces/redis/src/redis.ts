@@ -76,7 +76,7 @@ export class CacheRedisSetup extends CacheTopologySetup<
   /**
    * The connection must reach one Redis server: a driver that runs on one server only (search,
    * vector, timeseries, pubsub) sets it on the connection it opens itself. When the server turns
-   * out to be a cluster node or a proxy, the open fails with
+   * out to be a cluster node, a proxy or a sentinel, the open fails with
    * `leyyo.cache.redis.not-single-server`, named after `user`.
    * @throws {DeveloperError} `leyyo.cache.topology-repeated` with `.cluster()` or `.proxy()`.
    */
@@ -119,8 +119,9 @@ const log = logger.named('leyyo.cache.CacheRedis');
  * A cache connection to Redis through node-redis:
  * `CacheRedis.create().configure(CACHE_REDIS_CONFIG).attach()` reads `CACHE_REDIS_*`,
  * `.configure({ url, prefix })` takes the options. Commands fail at once while the connection is
- * down (no offline queue). One server or Sentinel by default; a Redis Cluster with `.cluster()`, a
- * proxy such as Twemproxy with `.proxy()` (`topology`).
+ * down (no offline queue). One server by default; a Redis Cluster with `.cluster()`, a proxy such
+ * as Twemproxy with `.proxy()` (`topology`). It does not follow a failover of Redis Sentinel: that
+ * is `CacheIoredis` of `@leyyo/cache-ioredis`.
  */
 export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, CacheRedisOptions> {
   private readonly _library: RedisClientOptions;
@@ -471,7 +472,8 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
    * talks RESP2 without client info and does not reconnect, so it reaches a single server, a
    * cluster node and a proxy alike, once. A failure of the network comes out as it is.
    * @throws {DeveloperError} `leyyo.cache.redis.not-single-server` with `.singleServer(...)`,
-   * `leyyo.cache.redis.wrong-topology` otherwise, when the server is a cluster node or a proxy.
+   * `leyyo.cache.redis.wrong-topology` otherwise, when the server is a cluster node, a proxy or a
+   * sentinel.
    */
   private async _probe(url: string, signal?: AbortSignal): Promise<void> {
     const { createClient } = await redisLibrary.load();
@@ -506,13 +508,19 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
     }
     throw new DeveloperError(
       'leyyo.cache.redis.wrong-topology',
-      `The cache connection "${this.name}" is set up as one server, but its server is ${kind === 'cluster' ? 'a Redis Cluster node' : 'a proxy'}`,
+      `The cache connection "${this.name}" is set up as one server, but its server is ${kind === 'cluster' ? 'a Redis Cluster node' : kind === 'proxy' ? 'a proxy' : 'a Redis Sentinel'}`,
       {
         connection: this.name,
         driver: this.tech,
         server: kind,
-        hint: 'A connection set up as one server sends commands a cluster answers with MOVED and a proxy does not take, so it would fail later, far from its setup.',
-        fix: `Say what the server is: CacheRedis.create(...).configure(...).${kind}(), or point the connection at a single Redis server.`,
+        hint:
+          kind === 'sentinel'
+            ? 'A sentinel keeps no keys, it only names the primary, and this driver does not ask it: a connection to the primary itself would refuse every write after a failover.'
+            : 'A connection set up as one server sends commands a cluster answers with MOVED and a proxy does not take, so it would fail later, far from its setup.',
+        fix:
+          kind === 'sentinel'
+            ? "Use CacheIoredis of @leyyo/cache-ioredis for Redis Sentinel: .native({ sentinels: [{ host, port }], name: 'mymaster' })."
+            : `Say what the server is: CacheRedis.create(...).configure(...).${kind}(), or point the connection at a single Redis server.`,
       },
     );
   }

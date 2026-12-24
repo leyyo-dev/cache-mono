@@ -2,7 +2,12 @@ import { strict as assert } from 'node:assert';
 import { describe, test } from 'vitest';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { DeveloperError } from '@leyyo/core';
-import { CacheRedis, redisSingleServer, type RedisClient } from '@leyyo/cache-redis';
+import {
+  CacheRedis,
+  redisSingleServer,
+  type CacheRedisSetup,
+  type RedisClient,
+} from '@leyyo/cache-redis';
 import { ErrorReply, SocketClosedUnexpectedlyError } from '@leyyo/cache-redis/sdk';
 import { vitestKit } from '@leyyo/test/vitest';
 
@@ -192,3 +197,30 @@ describe.skipIf(Object.values(servers).some((u) => u === undefined))(
     });
   },
 );
+
+// Against a sentinel of `ly-redis-sentinel`, whose addresses the other Redis driver's keys name
+// (CACHE_IOREDIS_SENTINEL_URL, CACHE_IOREDIS_SENTINELS); skipped otherwise. Nothing is failed over.
+const { sentinels, sentinelUrl } = testTool.envOf('CACHE_IOREDIS');
+
+describe.skipIf(sentinels === undefined || sentinelUrl === undefined)('a sentinel', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/cache-redis',
+    target: 'Redis 8 with Redis Sentinel: a primary, a replica, three sentinels (redis:8)',
+    kind: 'container',
+  });
+  test('[cache-t229] the URL of a sentinel is a developer error at the open, for a cache and for a driver that needs one server', async () => {
+    const url = new URL(sentinelUrl ?? '');
+    url.username = '';
+    url.host = (sentinels ?? '').split(',')[0] ?? '';
+    const setup = (name: string): CacheRedisSetup =>
+      CacheRedis.create(name).configure({ url: url.href });
+    const plain = await failure(() => setup('sentinel-plain').attach().connect());
+    assert.equal(plain.code, 'leyyo.cache.redis.wrong-topology');
+    testMatch.like(plain.params, { server: 'sentinel' });
+    const driver = await failure(() =>
+      setup('sentinel-driver').singleServer(user).attach().connect(),
+    );
+    assert.equal(driver.code, 'leyyo.cache.redis.not-single-server');
+    testMatch.like(driver.params, { area: 'search', topology: 'sentinel' });
+  });
+});

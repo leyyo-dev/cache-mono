@@ -10,8 +10,8 @@ export interface SingleServerUser {
   readonly name: string;
 }
 
-/** What a Redis server is: one server, a node of a Redis Cluster, or a proxy. */
-export type RedisServerKind = 'single' | 'cluster' | 'proxy';
+/** What a Redis server is: one server, a node of a Redis Cluster, a proxy, or a Redis Sentinel. */
+export type RedisServerKind = 'single' | 'cluster' | 'proxy' | 'sentinel';
 
 /**
  * The check of the drivers that run on one Redis server only (the Redis drivers of search, vector,
@@ -29,23 +29,28 @@ export interface RedisSingleServer {
   /**
    * Asks the server (`PING`, then `INFO cluster`): a server that answers the ping and refuses
    * INFO (an error, or a closed connection as Twemproxy does) is a proxy, one with
-   * `cluster_enabled:1` a Redis Cluster; both are refused. A failure of the ping is the
-   * network's and is rethrown as it is, so the connection is down, not wrong.
+   * `cluster_enabled:1` a Redis Cluster, and a sentinel has no keys (`kindOf`); all are refused. A
+   * failure of the ping is the network's and is rethrown as it is, so the connection is down, not wrong.
    * @throws {DeveloperError} `leyyo.cache.redis.not-single-server`.
    */
   verify(client: RedisClient, user: SingleServerUser): Promise<void>;
   /**
    * What the server of an open client is (`PING`, then `INFO cluster`): a server that answers the
    * ping and refuses INFO (an error, or a closed connection as Twemproxy does) is a proxy, one
-   * with `cluster_enabled:1` a cluster node. A user whose ACL denies INFO gives `single`. A
+   * with `cluster_enabled:1` a cluster node; one that says nothing of a cluster is asked for
+   * `INFO server`, which tells a sentinel. A user whose ACL denies INFO gives `single`. A
    * failure of the ping is the network's and comes out as it is.
    */
   kindOf(client: RedisClient): Promise<RedisServerKind>;
   /**
-   * The developer error for a driver that needs one server and got a cluster node or a proxy.
+   * The developer error for a driver that needs one server and got another kind.
    * @internal
    */
-  errorOf(user: SingleServerUser, kind: 'cluster' | 'proxy', shared?: string): DeveloperError;
+  errorOf(
+    user: SingleServerUser,
+    kind: Exclude<RedisServerKind, 'single'>,
+    shared?: string,
+  ): DeveloperError;
 }
 
 class RedisSingleServerImpl implements RedisSingleServer {
@@ -72,6 +77,10 @@ class RedisSingleServerImpl implements RedisSingleServer {
     let info: string;
     try {
       info = await client.info('cluster');
+      if (!/^cluster_enabled:/m.test(info)) {
+        const server = await client.info('server');
+        return /^redis_mode:sentinel\s*$/m.test(server) ? 'sentinel' : 'single';
+      }
     } catch (e) {
       // Loaded already: the client that asked was made with it.
       const { ErrorReply, SocketClosedUnexpectedlyError } = await redisLibrary.load();
@@ -89,16 +98,25 @@ class RedisSingleServerImpl implements RedisSingleServer {
     return /^cluster_enabled:1\s*$/m.test(info) ? 'cluster' : 'single';
   }
 
-  errorOf(user: SingleServerUser, kind: 'cluster' | 'proxy', shared?: string): DeveloperError {
+  errorOf(
+    user: SingleServerUser,
+    kind: Exclude<RedisServerKind, 'single'>,
+    shared?: string,
+  ): DeveloperError {
     return this._error(user, kind, shared);
   }
 
   private _error(
     user: SingleServerUser,
-    kind: 'cluster' | 'proxy',
+    kind: Exclude<RedisServerKind, 'single'>,
     shared?: string,
   ): DeveloperError {
-    const what = kind === 'cluster' ? 'a Redis Cluster' : 'a proxy, not a single Redis server';
+    const what =
+      kind === 'cluster'
+        ? 'a Redis Cluster'
+        : kind === 'proxy'
+          ? 'a proxy, not a single Redis server'
+          : 'a Redis Sentinel, not a Redis server';
     return new DeveloperError(
       'leyyo.cache.redis.not-single-server',
       `The ${user.area} connection "${user.name}" runs on ${what}${shared === undefined ? '' : ` (the cache connection "${shared}")`}`,
@@ -107,10 +125,10 @@ class RedisSingleServerImpl implements RedisSingleServer {
         connection: user.name,
         topology: kind,
         ...(shared === undefined ? {} : { cache: shared }),
-        hint: `The Redis driver of ${user.area} runs on one server: its commands do not span the shards of a Redis Cluster, and a proxy does not pass them.`,
+        hint: `The Redis driver of ${user.area} runs on one server: its commands do not span the shards of a Redis Cluster, a proxy does not pass them, and a sentinel keeps no data. It does not follow a failover of Redis Sentinel.`,
         fix:
           shared === undefined
-            ? `Point the ${user.area} connection "${user.name}" at a single Redis server (or Sentinel), not at a cluster node or a proxy.`
+            ? `Point the ${user.area} connection "${user.name}" at a single Redis server, not at a cluster node, a proxy or a sentinel.`
             : `Give the ${user.area} connection "${user.name}" a single Redis server of its own (another url or prefix than the cache connection "${shared}"), or remove .${kind}() if the cache server is a single one.`,
       },
     );

@@ -10,6 +10,7 @@ import {
 import type * as Ioredis from 'ioredis';
 import type { Cluster, Redis, RedisOptions } from 'ioredis';
 import { ioredisLibrary } from './ioredis-library.ts';
+import { IoredisSentinel } from './ioredis-sentinel.ts';
 import { CacheIoredisConfig, type CacheIoredisOptions } from './config/ioredis.config.ts';
 
 /** The keys `SCAN` looks at in one step of `deleteByPrefix`. */
@@ -51,11 +52,14 @@ const CONNECT_TIMEOUT_MS = 10000;
  * A cache connection to Redis through ioredis:
  * `CacheIoredis.create().configure(CACHE_IOREDIS_CONFIG).attach()` reads `CACHE_IOREDIS_*`,
  * `.configure({ url, prefix })` takes the options. Commands fail at once while the connection is down (no
- * offline queue); ioredis reconnects on its own. One server or Sentinel by default; a Redis
+ * offline queue); ioredis reconnects on its own. One server by default, or a primary with Redis
+ * Sentinel (`sentinels` and `name` in `.native(...)`), whose failover the connection follows; a Redis
  * Cluster with `.cluster()`, a proxy such as Twemproxy with `.proxy()` (`topology`).
  */
 export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions> {
   private readonly _library: RedisOptions;
+  /** The Redis Sentinel setup of `.native(...)`; a cluster finds its nodes itself. */
+  private readonly _sentinel: IoredisSentinel | undefined;
   private _client: Redis | Cluster | undefined;
   // Lost after it was ready: told once, and once again when it is back.
   private _isLost = false;
@@ -78,6 +82,8 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
   ) {
     super('ioredis', name, settings, library, topology);
     this._library = library ?? {};
+    this._sentinel =
+      topology === 'cluster' ? undefined : IoredisSentinel.of(this.name, this._library);
     // Options given in code are checked at attach; a config section when it is read.
     if ('options' in settings) {
       this._checkTransport(settings.options);
@@ -129,13 +135,39 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
     if (this._client !== undefined) {
       return;
     }
-    const { url } = this.resolved();
+    const resolved = this.resolved();
+    const { url } = resolved;
     // ioredis types `replyMapping` without `undefined`, so it is passed only when given.
     const { replyMapping, ...options } = this._library;
     const timeouts = this._timeouts();
-    this.warnOwned(options, [...OWNED, ...Object.keys(timeouts)]);
+    let hasBeenReady = false;
+    let refused: DeveloperError | undefined;
+    const sentinel = this._sentinel?.openOptions({
+      options: resolved,
+      commandTimeoutMs: this.commandTimeoutMs,
+      onRefused: (e) => {
+        if (!hasBeenReady) {
+          refused = e;
+          client.disconnect();
+        } else if (refused === undefined) {
+          // A failover to a server the policy refuses: ioredis asks the sentinels again and again.
+          refused = e;
+          log.error('the sentinels name a server the connection may not use', e, {
+            cache: this.name,
+          });
+        }
+      },
+    });
+    this.warnOwned(options, [
+      ...OWNED,
+      ...Object.keys(timeouts),
+      ...(sentinel?.updateSentinels === false && options.updateSentinels === true
+        ? ['updateSentinels']
+        : []),
+    ]);
     const own = {
       ...options,
+      ...sentinel,
       ...(replyMapping === undefined ? {} : { replyMapping }),
       ...timeouts,
       lazyConnect: true,
@@ -150,24 +182,31 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
     const library = await ioredisLibrary.load();
     signal?.throwIfAborted();
     if (this.topology === 'standalone') {
-      await this._probe(url, options, signal);
+      await this._probe(resolved, options, signal);
       signal?.throwIfAborted();
     }
     const client: Redis | Cluster =
       this.topology === 'cluster' ? this._cluster(library, url, own) : new library.Redis(url, own);
-    let hasBeenReady = false;
     // Every failed try of the reconnect is an `error` event; only the loss and the return are
     // told. A first connect that fails throws to the caller instead.
-    client.on('error', (e: unknown) => {
+    const lost = (e?: unknown): void => {
       if (hasBeenReady && client.status !== 'ready' && !this._isLost && this._client === client) {
         this._isLost = true;
         log.warn('cache connection lost, reconnecting', e instanceof Error ? e : undefined, {
           cache: this.name,
         });
       }
-    });
+    };
+    client.on('error', lost);
+    if (sentinel !== undefined) {
+      // A primary left because of a failover ends the connection without an error.
+      client.on('reconnecting', () => {
+        lost();
+      });
+    }
     client.on('ready', () => {
       hasBeenReady = true;
+      refused = undefined;
       if (this._isLost) {
         this._isLost = false;
         log.info('cache connection is back', { cache: this.name });
@@ -186,7 +225,7 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
       this._client = undefined;
       client.disconnect();
       signal?.throwIfAborted();
-      throw e;
+      throw refused ?? e;
     } finally {
       signal?.removeEventListener('abort', disconnect);
     }
@@ -195,10 +234,15 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
   /**
    * Reports the connection to the transport policy of `@leyyo/core` (common-1660): off loopback it
    * goes over `rediss://` (or `tls` of `.native(...)`) with the certificate verified (`AUTH` sends
-   * the password as it is), unless it has an exception (`insecure`).
+   * the password as it is), unless it has an exception (`insecure`). With Redis Sentinel the
+   * sentinels are reported and the servers they name, not the URL (`IoredisSentinel`).
    * @throws {DeveloperError} `leyyo.core.transport.refused`, `leyyo.core.transport.no-reason`.
    */
   private _checkTransport(options: CacheIoredisOptions): void {
+    if (this._sentinel !== undefined) {
+      this._sentinel.checkTransport(options);
+      return;
+    }
     const own = this._library.tls;
     const isTls = /^rediss:/i.test(options.url) || own !== undefined;
     const tls: TransportTls = !isTls
@@ -262,20 +306,33 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
    * them and ioredis reconnects forever, and a cluster node answers the keys of other shards with
    * `MOVED`. The probe talks RESP2 without the ready check and client info, does not reconnect,
    * and sends `PING`, then `INFO cluster`: a server that answers the ping and refuses INFO (an
-   * error, or a closed connection) is a proxy, one with `cluster_enabled:1` a cluster node. A user
+   * error, or a closed connection) is a proxy, one with `cluster_enabled:1` a cluster node; one that
+   * says nothing of a cluster is asked for `INFO server`, which tells a sentinel, a server without
+   * keys whose own address was given instead of `sentinels`. A user
    * whose ACL denies INFO is not checked. A failure of the ping is the network's and comes out as
    * it is.
-   * @throws {DeveloperError} `leyyo.cache.ioredis.wrong-topology` for a cluster node or a proxy.
+   * @throws {DeveloperError} `leyyo.cache.ioredis.wrong-topology` for a cluster node, a proxy or a
+   * sentinel.
    */
   private async _probe(
-    url: string,
+    resolved: CacheIoredisOptions,
     options: Omit<RedisOptions, 'replyMapping'>,
     signal?: AbortSignal,
   ): Promise<void> {
     const { Redis } = await ioredisLibrary.load();
     signal?.throwIfAborted();
-    const probe = new Redis(url, {
+    let refused: DeveloperError | undefined;
+    const probe = new Redis(resolved.url, {
       ...options,
+      ...this._sentinel?.openOptions({
+        options: resolved,
+        commandTimeoutMs: this.commandTimeoutMs,
+        onRefused: (e) => {
+          refused = e;
+          probe.disconnect();
+        },
+      }),
+      failoverDetector: false,
       lazyConnect: true,
       enableOfflineQueue: false,
       keyPrefix: '',
@@ -291,7 +348,7 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
       probe.disconnect();
     };
     signal?.addEventListener('abort', disconnect, { once: true });
-    let kind: 'single' | 'cluster' | 'proxy';
+    let kind: 'single' | 'cluster' | 'proxy' | 'sentinel';
     try {
       signal?.throwIfAborted();
       await this.timed('probe', () => probe.connect(), this._connectTimeoutMs());
@@ -300,7 +357,16 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
       signal?.throwIfAborted();
       try {
         const info = await this.timed('probe', () => probe.info('cluster'));
-        kind = /^cluster_enabled:1\s*$/m.test(info) ? 'cluster' : 'single';
+        const mode = /^cluster_enabled:(\d)/m.exec(info)?.[1];
+        kind =
+          mode === '1'
+            ? 'cluster'
+            : mode === undefined &&
+                /^redis_mode:sentinel\s*$/m.test(
+                  await this.timed('probe', () => probe.info('server')),
+                )
+              ? 'sentinel'
+              : 'single';
       } catch (e) {
         const name = e instanceof Error ? e.name : '';
         const message = e instanceof Error ? e.message : '';
@@ -314,7 +380,7 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
       }
     } catch (e) {
       signal?.throwIfAborted();
-      throw e;
+      throw refused ?? e;
     } finally {
       signal?.removeEventListener('abort', disconnect);
       probe.disconnect();
@@ -325,13 +391,19 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
     }
     throw new DeveloperError(
       'leyyo.cache.ioredis.wrong-topology',
-      `The cache connection "${this.name}" is set up as one server, but its server is ${kind === 'cluster' ? 'a Redis Cluster node' : 'a proxy'}`,
+      `The cache connection "${this.name}" is set up as one server, but its server is ${kind === 'cluster' ? 'a Redis Cluster node' : kind === 'proxy' ? 'a proxy' : 'a Redis Sentinel'}`,
       {
         connection: this.name,
         driver: this.tech,
         server: kind,
-        hint: 'A connection set up as one server sends commands a cluster answers with MOVED and a proxy does not take, so it would fail later, far from its setup.',
-        fix: `Say what the server is: CacheIoredis.create(...).configure(...).${kind}(), or point the connection at a single Redis server.`,
+        hint:
+          kind === 'sentinel'
+            ? 'A sentinel keeps no keys, it only names the primary: every command of the cache would fail there.'
+            : 'A connection set up as one server sends commands a cluster answers with MOVED and a proxy does not take, so it would fail later, far from its setup.',
+        fix:
+          kind === 'sentinel'
+            ? "Give the sentinels to ioredis, .native({ sentinels: [{ host, port }], name: 'mymaster' }), and keep the user and the password of the Redis servers in the URL."
+            : `Say what the server is: CacheIoredis.create(...).configure(...).${kind}(), or point the connection at a single Redis server.`,
       },
     );
   }
@@ -354,6 +426,11 @@ export class CacheIoredis extends CacheBase<Redis | Cluster, CacheIoredisOptions
     try {
       await this.timed('close', () => client.quit(), this.closeTimeoutMs);
     } catch {
+      client.disconnect();
+      return;
+    }
+    // ioredis leaves its connections to the sentinels (`failoverDetector`) open after QUIT.
+    if (this._sentinel !== undefined) {
       client.disconnect();
     }
   }

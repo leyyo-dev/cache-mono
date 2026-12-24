@@ -295,6 +295,7 @@ request.
 
 - Get, set and delete with a TTL, and joining concurrent loads of one key (`wrap`): cache-manager
   does the same.
-- Redis through node-redis or ioredis (Sentinel included), and Memcached: Keyv has stores for them.
+- Redis through node-redis or ioredis (Redis Sentinel with ioredis only), and Memcached: Keyv has
+  stores for them.
 
 **cache-u17**

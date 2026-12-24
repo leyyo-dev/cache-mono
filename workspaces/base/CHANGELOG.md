@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.45 (2026-12-24)
+
+cache-ioredis: Redis Sentinel checked by the transport policy on both legs, an idle connection leaves a frozen primary; cache-redis refuses the URL of a sentinel (cache-224)
+
 ## 2.0.44 (2026-12-23)
 
 the host uses the core's attach watch (record-39)

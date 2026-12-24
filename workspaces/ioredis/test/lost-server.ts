@@ -1,4 +1,5 @@
 import { createServer, type Server, type Socket } from 'node:net';
+import type { Answer } from './sentinel-answer.ts';
 
 /**
  * A Redis server on 127.0.0.1 that answers the few commands a connection sends (`PING`, `INFO`,
@@ -11,17 +12,21 @@ export class LostServer {
   private readonly _lost = new Set<Socket>();
   private readonly _sockets = new Set<Socket>();
   private _isSilent: boolean;
+  private readonly _own: Answer | undefined;
 
-  private constructor(isSilent: boolean) {
+  private constructor(isSilent: boolean, own: Answer | undefined) {
     this._isSilent = isSilent;
+    this._own = own;
     this._server = createServer((socket) => {
       this._serve(socket);
     });
   }
 
-  /** Starts a server on `port`, a free port without it. */
-  static async start(options: { silent?: boolean; port?: number } = {}): Promise<LostServer> {
-    const server = new LostServer(options.silent === true);
+  /** Starts a server on `port`, a free port without it; `answer` has replies of its own. */
+  static async start(
+    options: { silent?: boolean; port?: number; answer?: Answer } = {},
+  ): Promise<LostServer> {
+    const server = new LostServer(options.silent === true, options.answer);
     await new Promise<void>((resolve) =>
       server._server.listen(options.port ?? 0, '127.0.0.1', resolve),
     );
@@ -89,7 +94,7 @@ export class LostServer {
           return;
         }
         pending = pending.slice(parsed.length);
-        socket.write(this._answer(parsed.args));
+        socket.write(this._own?.(parsed.args) ?? this._answer(parsed.args));
       }
     });
   }

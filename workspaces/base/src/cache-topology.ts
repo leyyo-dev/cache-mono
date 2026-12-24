@@ -1,7 +1,8 @@
 // leyyo-define:literal
 const ITEMS = ['standalone', 'cluster', 'proxy'] as const;
 /**
- * How the servers of a cache stand: one server (or a primary with Sentinel), a Redis Cluster, or
+ * How the servers of a cache stand: one server (or a primary with Redis Sentinel, in the
+ * driver that follows it, `@leyyo/cache-ioredis`), a Redis Cluster, or
  * servers behind a proxy that shares the keys among them (Twemproxy). Set in the setup:
  * `.cluster()`, `.proxy()`; `standalone` by default.
  */

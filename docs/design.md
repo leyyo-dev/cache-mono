@@ -161,3 +161,35 @@ unless set, so services that share a server never meet either.
   inside a hook (a plain `import()` with no static import of `@leyyo/cache` anywhere) has no
   bootstrap hook in that start, so nothing watches. The helper shared by the hosts in
   `@leyyo/core` is still open (record-39 of leyyo/common-mono).
+
+## 11. Redis Sentinel (2026-12-24, cache-224)
+
+Both Redis drivers named Sentinel as supported and neither had run on it. Run on `ly-redis-sentinel`
+of leyyo/docker-compose; the choices are decided by proposal (2026-12-24).
+
+- **It is the job of `@leyyo/cache-ioredis`; `@leyyo/cache-redis` refuses it.** node-redis follows a
+  failover only with `createSentinel`, a client of another type than `createClient`: its pub/sub,
+  its transactions and its leases of connections differ, and `RedisClient` is what the drivers of
+  search, vector, timeseries and pubsub are written on. Building it means a third client in this
+  driver and a second in four others, for what ioredis has already. So the claim is corrected, and
+  the URL of a sentinel, which opened and then failed every command with an unknown command, is a
+  developer error (cache-t229). Those four drivers have no Sentinel at all: they cannot take a
+  `CacheIoredis`.
+- **It stays an option of the library, `.native({ sentinels, name })`**, not options of the package
+  with keys of their own. `.cluster()` has none either: it says the topology and takes the URL as
+  its first node. Sentinel has about ten options in ioredis (`role`, `natMap`, `sentinelTLS`,
+  `sentinelRetryStrategy`, ...), which would be repeated here or split over two places. The cost: the
+  addresses come from a config of the application. To look at again when several applications write
+  the same config.
+- **Leyyo sets what a failover needs** (`IoredisSentinel`): `failoverDetector`,
+  `sentinelCommandTimeout` and `enableTLSForSentinelMode`; the README has the reasons and the
+  numbers. A given value wins.
+- **The transport policy looks at the addresses ioredis opens.** Before, it checked `url`, which
+  ioredis ignores with `sentinels`: a loopback `url` let remote sentinels through in plain text
+  (cache-t225 failed before the change). The servers are known only when the sentinels name them,
+  so their address is checked in `natMap`, the one place where ioredis shows it before it connects;
+  a `natMap` of the application is applied first. ioredis passes the other sentinels it is told of
+  through the same function without saying which is which, so without verified TLS on both legs
+  they are not used (`updateSentinels: false`), unless the connection states a reason.
+- **A closed connection is cut after `QUIT`.** ioredis 6.0.0 leaves the connections of its failover
+  detector to the sentinels open after `quit()`, which would keep a process alive (cache-t228).
