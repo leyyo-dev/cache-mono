@@ -221,10 +221,12 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                      | Message                                                 |
-| ----------------------------------------- | ------------------------------------------------------- |
-| `leyyo.cache.ioredis.transaction-aborted` | A transaction without WATCH was aborted                 |
-| `leyyo.cache.not-open`                    | The ioredis client exists once the connection is opened |
+| Code                                      | Message                                                                        |
+| ----------------------------------------- | ------------------------------------------------------------------------------ |
+| `leyyo.cache.ioredis.sentinel-options`    | The Redis Sentinel setup of the cache connection "\<_name>" has no \<option>   |
+| `leyyo.cache.ioredis.transaction-aborted` | A transaction without WATCH was aborted                                        |
+| `leyyo.cache.ioredis.wrong-topology`      | The cache connection "\<name>" is set up as one server, but its server is \<…> |
+| `leyyo.cache.not-open`                    | The ioredis client exists once the connection is opened                        |
 
 ## Literals
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.46 (2026-12-24)
+
+READMEs: the lists of environment keys, errors, codes and literals written by leyyo-build lists and checked with the others (broker-11)
+
 ## 2.0.45 (2026-12-24)
 
 cache-ioredis: Redis Sentinel checked by the transport policy on both legs, an idle connection leaves a frozen primary; cache-redis refuses the URL of a sentinel (cache-224)

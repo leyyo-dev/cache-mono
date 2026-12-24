@@ -178,10 +178,12 @@ The package defines no error classes.
 
 The codes of the `DeveloperError`s the package throws: a mistake in the code or its setup, never a runtime failure.
 
-| Code                                  | Message                                                         |
-| ------------------------------------- | --------------------------------------------------------------- |
-| `leyyo.cache.not-open`                | The Redis client exists once the connection is opened           |
-| `leyyo.cache.redis.not-single-server` | A driver that runs on one Redis server got a cluster or a proxy |
+| Code                                  | Message                                                                        |
+| ------------------------------------- | ------------------------------------------------------------------------------ |
+| `leyyo.cache.not-open`                | The Redis client exists once the connection is opened                          |
+| `leyyo.cache.redis.not-single-server` | The \<user.area> connection "\<user.name>" runs on \<what>\<…>                 |
+| `leyyo.cache.redis.wrong-topology`    | The cache connection "\<name>" is set up as one server, but its server is \<…> |
+| `leyyo.cache.topology-repeated`       | The topology is set once                                                       |
 
 ## Literals
 

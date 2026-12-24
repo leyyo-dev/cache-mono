@@ -106,7 +106,7 @@ client is made and the database answers a `PING`. Its config is still read and c
 | Key                                | Type                 | Default    | Secret | Aliases |
 | ---------------------------------- | -------------------- | ---------- | ------ | ------- |
 | `CACHE_UPSTASH_URL`                | text                 | (required) |        |         |
-| `CACHE_UPSTASH_TOKEN`              | text                 | (required) | yes    |         |
+| `CACHE_UPSTASH_TOKEN`              | text                 | (required) | secret |         |
 | `CACHE_UPSTASH_PREFIX`             | text \| undefined    | (optional) |        |         |
 | `CACHE_UPSTASH_COMMAND_TIMEOUT_MS` | integer              | `2000`     |        |         |
 | `CACHE_UPSTASH_EAGER`              | boolean \| undefined | (optional) |        |         |
