@@ -1,11 +1,13 @@
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, connections } from '@leyyo/core';
+import { config, connections, errorTexts } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   cache,
+  CacheConflictError,
   CacheQuotaError,
   CacheServerError,
+  CacheTimeoutError,
   CacheUnavailableError,
   type CacheErrorClass,
 } from '@leyyo/cache';
@@ -78,5 +80,39 @@ describe('errors of the server', () => {
     const memory = await failingOf('plain', replyOf('OOM command not allowed'));
     await assert.rejects(memory.get('a'), CacheUnavailableError);
     assert.equal(connections.find('cache', 'plain')?.isUp, false);
+  });
+});
+
+describe('the answer of an error', () => {
+  test('[cache-t230] a failed read answers a caller with no connection or driver, while the service reads them', async () => {
+    const memory = await failingOf('sessions', replyOf('OOM command not allowed'), replyClassOf);
+    const error = await testTool.rejectionOf(() => memory.get('a'));
+    assert.ok(error instanceof CacheQuotaError);
+    testMatch.like(error.params, { connection: 'sessions', driver: memory.tech, op: 'get' });
+    assert.ok(error.message.includes('sessions'));
+    const json = error.toPublicJSON();
+    assert.deepEqual(json.params, { op: 'get' });
+    assert.equal(json.message, 'Cache refused the command: a limit was reached (get)');
+    assert.equal(errorTexts.localize(error), json.message);
+  });
+
+  test('[cache-t231] every error class of the package keeps the connection and the driver out of an answer', () => {
+    const params = { connection: 'main', driver: 'redis', op: 'set', timeoutMs: 50, attempts: 3 };
+    for (const cls of [
+      CacheConflictError,
+      CacheQuotaError,
+      CacheServerError,
+      CacheTimeoutError,
+      CacheUnavailableError,
+    ]) {
+      const error = new cls(params);
+      assert.deepEqual(
+        error.toPublicJSON().params,
+        { op: 'set', timeoutMs: 50, attempts: 3 },
+        cls.name,
+      );
+      assert.equal(error.params['connection'], 'main', cls.name);
+      assert.equal(error.params['driver'], 'redis', cls.name);
+    }
   });
 });

@@ -1,5 +1,6 @@
 import { ErrorDef, ServiceUnavailableError } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
+import { CACHE_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**
  * The cache could not be reached or failed to answer. Callers that use the cache only to save
@@ -7,5 +8,6 @@ import { FQN } from '../namespace.ts';
  */
 @ErrorDef(FQN, {
   message: 'Cache {{connection}} is unavailable ({{op}})',
+  internalParams: CACHE_INTERNAL_PARAMS,
 })
 export class CacheUnavailableError extends ServiceUnavailableError {}

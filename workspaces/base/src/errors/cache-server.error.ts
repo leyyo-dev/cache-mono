@@ -1,5 +1,6 @@
 import { BaseError, ErrorDef } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
+import { CACHE_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**
  * The cache server answered a command with an error that is not a limit: a key of another type
@@ -8,5 +9,6 @@ import { FQN } from '../namespace.ts';
  */
 @ErrorDef(FQN, {
   message: 'Cache {{connection}} refused the command ({{op}})',
+  internalParams: CACHE_INTERNAL_PARAMS,
 })
 export class CacheServerError extends BaseError {}

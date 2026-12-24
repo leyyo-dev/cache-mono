@@ -1,0 +1,7 @@
+/**
+ * The params of the package's errors that tell the inside of the service: the code that catches
+ * an error reads them and the log writes them, but no caller gets them (`internalParams` of
+ * `@ErrorDef`), so the answer of a failed command names no connection and no driver. A service
+ * that wants one in its answer turns the error into its own.
+ */
+export const CACHE_INTERNAL_PARAMS: readonly string[] = ['connection', 'driver'];

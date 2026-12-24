@@ -1,5 +1,6 @@
 import { ErrorDef, TooManyRequestsError } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
+import { CACHE_INTERNAL_PARAMS } from './internal-params.ts';
 
 /**
  * The cache server refused a command because a limit was reached: out of memory (`OOM`), busy with
@@ -10,5 +11,6 @@ import { FQN } from '../namespace.ts';
  */
 @ErrorDef(FQN, {
   message: 'Cache {{connection}} refused the command: a limit was reached ({{op}})',
+  internalParams: CACHE_INTERNAL_PARAMS,
 })
 export class CacheQuotaError extends TooManyRequestsError {}
