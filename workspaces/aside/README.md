@@ -187,6 +187,16 @@ class RateService {
   the tenant, the caller's language, the user. Their values are part of the key, so callers of
   another tenant never get each other's values; a field marked `pii` goes in as a hash (SHA-256),
   never as it is (cache-t43, cache-t45). `@CacheEvict` drops the entry of the caller's context.
+- **A multi-tenant application sets its tenant once**, at the start, before the first call of a
+  `@Cacheable` method: `cacheableDefaults.context([shopCtx.tokens.tenantId])`. Every `@Cacheable`
+  without its own `context` then keys its values (and `@CacheEvict` its drops) by those fields,
+  so a method that forgets `context` never serves one tenant's answer to another (cache-t236). A
+  method's own `context` wins; `context: []` shares its values across every tenant on purpose,
+  for answers that depend on no tenant (cache-t237). Without `cacheableDefaults` a method
+  without `context` shares its values across every context, as before (cache-t235). Leyyo has
+  no tenant field of its own (an application defines it with `defineAslRules`), so the cache
+  cannot find it by itself; setting it after a `@Cacheable` was called is a developer error,
+  since the keys made before had no tenant (cache-t238).
 - Methods that share a name share their values, so their TTLs, connection and context fields
   are one; calls of one key at the same time run the method once.
 - `@CacheEvict` builds its key from the options of the `@Cacheable` of its name, so it drops the
@@ -212,3 +222,4 @@ class RateService {
 | `leyyo.cache.aside.not-async`               | a method of `@Cacheable` or `@CacheEvict` returns no promise                |
 | `leyyo.cache.aside.cacheable-conflict`      | two `@Cacheable` of one name differ in TTLs, connection or context          |
 | `leyyo.cache.aside.evict-unknown`           | `@CacheEvict` names no `@Cacheable` of the process                          |
+| `leyyo.cache.aside.defaults-late`           | `cacheableDefaults.context(...)` after a `@Cacheable` was called            |

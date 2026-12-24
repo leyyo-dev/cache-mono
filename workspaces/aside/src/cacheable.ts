@@ -29,7 +29,8 @@ export interface CacheableOptions {
    * language, the tenant, the user (`[callLanguage.tokens.language, tenant.tokens.id]`). Their
    * values, read at the call, are part of the key, so callers of another tenant or language never
    * get each other's values; a field with no value counts as `-`, and a field marked `pii` goes
-   * in as a hash, never as it is.
+   * in as a hash, never as it is. Left out, the fields of `cacheableDefaults.context(...)` are
+   * taken (none without it); `[]` shares the values across every context on purpose.
    */
   readonly context?: readonly Token<unknown>[];
   /** How long a found value stays; 600 (10 minutes) by default. */
@@ -51,6 +52,26 @@ export interface CacheEvictOptions {
    * added as they are in this call.
    */
   readonly key?: (...args: readonly never[]) => string | number | readonly (string | number)[];
+}
+
+/**
+ * The context fields every `@Cacheable` without its own `context` keys its values by, set once
+ * at the start of an application (nvl-1074): a multi-tenant application names its tenant here, so
+ * a method that forgets `context` never serves one tenant's answer to another.
+ */
+export interface CacheableDefaults {
+  /**
+   * Sets the context fields of every `@Cacheable` without `context`
+   * (`cacheableDefaults.context([shopCtx.tokens.tenantId])`); a method keeps its own `context`,
+   * and `context: []` shares its values across every context.
+   * @throws {DeveloperError} `leyyo.cache.aside.defaults-late` once a `@Cacheable` was called:
+   * its keys were made without them.
+   */
+  context(tokens: readonly Token<unknown>[]): void;
+  /** The context fields set, `[]` without. */
+  readonly tokens: readonly Token<unknown>[];
+  /** Only for tests: forgets the fields set. */
+  $testReset(): void;
 }
 
 /** A cache-aside of `@Cacheable`, the context fields of its keys and its settings. */
@@ -82,7 +103,7 @@ class CacheableAsides {
    * other settings is a developer error.
    */
   of(options: CacheableOptions, where: string): Made {
-    const context = options.context ?? [];
+    const context = options.context ?? cacheableDefaults.tokens;
     const settings = JSON.stringify([
       options.ttlSeconds,
       options.missingTtlSeconds,
@@ -169,15 +190,50 @@ class CacheableAsides {
     return [encodeURIComponent(String(id)), ...parts].join('|');
   }
 
+  /** Whether a `@Cacheable` made its cache-aside already. */
+  get isUsed(): boolean {
+    return this._made.size > 0;
+  }
+
   $testReset(): void {
     this._made.clear();
   }
 }
 
 const asides = new CacheableAsides();
+
+class CacheableDefaultsImpl implements CacheableDefaults {
+  private _tokens: readonly Token<unknown>[] = [];
+
+  get tokens(): readonly Token<unknown>[] {
+    return this._tokens;
+  }
+
+  context(tokens: readonly Token<unknown>[]): void {
+    if (asides.isUsed) {
+      throw new DeveloperError(
+        'leyyo.cache.aside.defaults-late',
+        'cacheableDefaults.context(...) is set after a @Cacheable was called',
+        {
+          hint: 'The keys of the calls before it were made without these context fields.',
+          fix: 'Set cacheableDefaults.context(...) at the start, before the first call of a @Cacheable method (e.g. where the application is set up).',
+        },
+      );
+    }
+    this._tokens = [...tokens];
+  }
+
+  $testReset(): void {
+    this._tokens = [];
+  }
+}
+
+/** The context fields every `@Cacheable` without its own `context` takes (nvl-1074). */
+export const cacheableDefaults: CacheableDefaults = new CacheableDefaultsImpl();
 // The cache-asides of a test go with the test's resets; their values stay in the cache.
 testResets.register('leyyo.cache.aside.cacheables', () => {
   asides.$testReset();
+  cacheableDefaults.$testReset();
 });
 
 /** The key a call of a method without `key` gets. */

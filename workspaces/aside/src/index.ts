@@ -13,7 +13,9 @@ export {
 export {
   CacheEvict,
   Cacheable,
+  cacheableDefaults,
   type CacheEvictOptions,
+  type CacheableDefaults,
   type CacheKeyOf,
   type CacheableOptions,
 } from './cacheable.ts';

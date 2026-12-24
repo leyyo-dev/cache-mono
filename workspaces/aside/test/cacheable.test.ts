@@ -4,7 +4,7 @@ import { testTool } from '@leyyo/core/testing';
 import { asl, defineAslRules, testResets } from '@leyyo/core';
 import { cache } from '@leyyo/cache';
 import { CacheMemory } from '@leyyo/cache/testing';
-import { CacheEvict, Cacheable } from '@leyyo/cache-aside';
+import { CacheEvict, Cacheable, cacheableDefaults } from '@leyyo/cache-aside';
 
 const tenant = defineAslRules<{ id: string; email: string }>('test.cache.Tenant', {
   id: 'leyyo.core.PlainText',
@@ -33,6 +33,31 @@ const asTenant = <R>(id: string | undefined, fn: () => R, email?: string): R =>
     }
     return fn();
   });
+
+/** A service whose methods name no `context`: keyed by `cacheableDefaults`, or shared on purpose. */
+class CatalogService {
+  readonly calls: string[] = [];
+
+  @Cacheable({ name: 'catalog' })
+  async item(sku: string): Promise<string> {
+    this.calls.push(`${String(asl.find(tenant.tokens.id))}:${sku}`);
+    await Promise.resolve();
+    return `${String(asl.find(tenant.tokens.id))}-${sku}`;
+  }
+
+  @CacheEvict({ name: 'catalog' })
+  async setItem(sku: string): Promise<void> {
+    await Promise.resolve();
+    this.calls.push(`set:${sku}`);
+  }
+
+  @Cacheable({ name: 'currencies', context: [] })
+  async currencies(region: string): Promise<string> {
+    this.calls.push(`${String(asl.find(tenant.tokens.id))}:${region}`);
+    await Promise.resolve();
+    return `${region}-list`;
+  }
+}
 
 class RateService {
   readonly calls: string[] = [];
@@ -208,5 +233,52 @@ describe('keys from the call context', () => {
     const keys = decodeURIComponent([...memory.native.entries.keys()].join(' '));
     assert.equal(keys.includes('ada'), false);
     assert.match(keys, /u-1\|#[0-9a-f]{32}/);
+  });
+
+  test('[cache-t235] without cacheableDefaults a method without context shares its values across tenants', async () => {
+    await open();
+    const service = new CatalogService();
+    assert.equal(await asTenant('acme', () => service.item('sku-1')), 'acme-sku-1');
+    assert.equal(await asTenant('globex', () => service.item('sku-1')), 'acme-sku-1');
+    assert.deepEqual(service.calls, ['acme:sku-1']);
+  });
+
+  test('[cache-t236] cacheableDefaults.context keys a method without context by the tenant, its eviction too', async () => {
+    await open();
+    cacheableDefaults.context([tenant.tokens.id]);
+    const service = new CatalogService();
+    assert.equal(await asTenant('acme', () => service.item('sku-1')), 'acme-sku-1');
+    assert.equal(await asTenant('globex', () => service.item('sku-1')), 'globex-sku-1');
+    await asTenant('acme', () => service.setItem('sku-1'));
+    assert.equal(await asTenant('acme', () => service.item('sku-1')), 'acme-sku-1');
+    assert.equal(await asTenant('globex', () => service.item('sku-1')), 'globex-sku-1');
+    assert.deepEqual(service.calls, ['acme:sku-1', 'globex:sku-1', 'set:sku-1', 'acme:sku-1']);
+  });
+
+  test('[cache-t237] context: [] shares the values across tenants also under cacheableDefaults; a method keeps its own context', async () => {
+    await open();
+    cacheableDefaults.context([tenant.tokens.email]);
+    const catalog = new CatalogService();
+    assert.equal(await asTenant('acme', () => catalog.currencies('eu')), 'eu-list');
+    assert.equal(await asTenant('globex', () => catalog.currencies('eu')), 'eu-list');
+    assert.deepEqual(catalog.calls, ['acme:eu']);
+    const prices = new PriceService();
+    assert.equal(await asTenant('acme', () => prices.price('sku-1'), 'a@x.example'), 'acme-sku-1');
+    assert.equal(await asTenant('acme', () => prices.price('sku-1'), 'b@x.example'), 'acme-sku-1');
+    assert.deepEqual(prices.calls, ['acme:sku-1']);
+  });
+
+  test('[cache-t238] cacheableDefaults.context after the first call of a @Cacheable is a developer error', async () => {
+    await open();
+    await asTenant('acme', () => new CatalogService().item('sku-1'));
+    assert.throws(
+      () => {
+        cacheableDefaults.context([tenant.tokens.id]);
+      },
+      {
+        name: 'DeveloperError',
+        message: 'cacheableDefaults.context(...) is set after a @Cacheable was called',
+      },
+    );
   });
 });
