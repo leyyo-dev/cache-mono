@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/cache-upstash",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "description": "The Upstash Redis driver of the Leyyo cache: a named connection to Upstash Redis over its REST API",
   "keywords": [
     "leyyo",

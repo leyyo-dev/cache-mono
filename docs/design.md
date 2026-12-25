@@ -47,7 +47,8 @@ caller cannot pick the wrong one.
   the old value back for the whole TTL. Two steps prevent it: `forget` retires the key with the
   time of the call (`retire`), and every load writes with the time it started (`setIfNewer`), which
   the cache refuses when the key was retired later. A read after `forget` never joins a load that
-  started before it.
+  started before it. The order is the shared cache, then the local layers and the broadcast
+  (2026-12-25): a read in between would copy the old value into a local layer again.
 - **Clocks.** The times are the wall clocks of the pods, so `forget` retires with its time plus
   `clockSkewMs` (1000 by default). The cost is that a load within that time after a `forget` is
   answered but not kept. Revisions of the store would avoid clocks, and leyyo/entity-mono uses them

@@ -693,6 +693,38 @@ export abstract class CacheBase<
     await this._call('ping', () => this.sendPing());
   }
 
+  /**
+   * Runs a command of the driver's library that the cache has no method for (a script, a
+   * `PUBLISH`), as the cache runs its own: opened on first use, within `commandTimeoutMs`, its
+   * failures mapped, the state of the connection told, a client that no longer answers replaced
+   * where the driver does that. Keys get no prefix.
+   * @param op the name of the call, for the error and the log.
+   * @param work sends the command on the client it is given; never keep that client.
+   * @param onLate gets an answer that came after the call failed for its time, e.g. to undo it.
+   * @throws {CacheTimeoutError} When the server did not answer in time; the command may still run.
+   * @throws {CacheUnavailableError} When the connection is down, and the other error classes.
+   */
+  async runRaw<T>(
+    op: string,
+    work: (native: N) => Promise<T>,
+    onLate?: (value: T) => void,
+  ): Promise<T> {
+    let isGivenUp = false;
+    try {
+      return await this._call(op, async () => {
+        const value = await work(this.native);
+        // Read after the answer: the call may have been given up meanwhile.
+        if (isGivenUp) {
+          onLate?.(value);
+        }
+        return value;
+      });
+    } catch (e) {
+      isGivenUp = true;
+      throw e;
+    }
+  }
+
   /** The value of a key, `undefined` when it is missing or expired. */
   async get(key: string): Promise<string | undefined> {
     const full = this._key(key);
@@ -1228,8 +1260,9 @@ export abstract class CacheBase<
     if (e instanceof BaseError) {
       return e;
     }
+    const cause = this.causeOf(e);
     if (this.isCommandTimeout(e)) {
-      return CacheTimeoutError.from(e, {
+      return CacheTimeoutError.from(cause, {
         connection: this.name,
         driver: this.tech,
         op,
@@ -1237,7 +1270,7 @@ export abstract class CacheBase<
       });
     }
     const cls = this.errorClassOf?.(e) ?? CacheUnavailableError;
-    return cls.from(e, { connection: this.name, driver: this.tech, op });
+    return cls.from(cause, { connection: this.name, driver: this.tech, op });
   }
 
   /**
@@ -1248,6 +1281,14 @@ export abstract class CacheBase<
    * `dsr.10.2`). A driver without it leaves every such failure to `CacheUnavailableError`.
    */
   protected errorClassOf?(e: unknown): CacheErrorClass | undefined;
+
+  /**
+   * What is kept as the cause of a failure of the driver's library, which the logs show: the error
+   * itself. A driver whose library writes keys or values into its errors gives one without them.
+   */
+  protected causeOf(e: unknown): unknown {
+    return e;
+  }
 
   /**
    * Whether an error of the driver's library is its own command timeout, which becomes

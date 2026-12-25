@@ -56,6 +56,18 @@ export class LostServer {
     }
   }
 
+  /** Freezes the whole server: no socket gets an answer, also a new one, until `thaw()`. */
+  freeze(): void {
+    this.lose();
+    this._isSilent = true;
+  }
+
+  /** Answers the sockets opened from now on again. */
+  thaw(): void {
+    this.lose();
+    this._isSilent = false;
+  }
+
   /** Stops the server and drops its sockets. */
   async stop(): Promise<void> {
     this._isSilent = true;

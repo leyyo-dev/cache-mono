@@ -1,4 +1,13 @@
-import { asl, BaseError, DeveloperError, hub, logger, token } from '@leyyo/core';
+import {
+  asl,
+  backgroundWork,
+  BaseError,
+  DeveloperError,
+  hub,
+  logger,
+  token,
+  type StopWork,
+} from '@leyyo/core';
 import {
   cache,
   CacheConflictError,
@@ -171,6 +180,13 @@ export interface CacheAsideLink<T> {
   readonly keyOf: (value: T) => string;
 }
 
+/** The first and the longest wait before a `forget` a failing cache missed is tried again. */
+const RETIRE_RETRY_MS = 1000;
+const RETIRE_RETRY_MAX_MS = 30_000;
+
+/** The most ids kept for those tries. */
+const MAX_UNRETIRED = 10_000;
+
 /** What a key holds when its source has no value. JSON never starts with it. */
 const MISSING = '!';
 const TTL_SECONDS = 600;
@@ -258,6 +274,9 @@ export class CacheAside<T> {
    */
   private readonly _cacheReads = new Map<string, Set<CacheRead>>();
   private readonly _maxLocal: number;
+  /** The ids a failing cache could not retire, with the revision of their `forget`. */
+  private readonly _unretired = new Map<string, number>();
+  private _cancelRetire: StopWork | undefined;
   /** Stops hearing the broadcast topic; set while it is heard. */
   private _unneed: (() => void) | undefined;
 
@@ -332,6 +351,9 @@ export class CacheAside<T> {
   close(): void {
     this._unneed?.();
     this._unneed = undefined;
+    this._cancelRetire?.();
+    this._cancelRetire = undefined;
+    this._unretired.clear();
     this._local.clear();
   }
 
@@ -530,9 +552,10 @@ export class CacheAside<T> {
    * after `forget` starts a load of its own instead of joining the one that runs. The loads by a
    * secondary key are all left behind, since a key may lead to any id, and with links every entry
    * of "not found" of a link written before the call becomes a miss (the mark `<name>:!` moves to
-   * the time of the call), so an inserted record is found by its keys at once. A cache that fails (down,
-   * slow, at a limit, refusing the command) is skipped (and logged): its entries end with their
-   * TTL.
+   * the time of the call), so an inserted record is found by its keys at once. The shared cache goes
+   * first, then the local layers: a read between them would keep the old value it found there. A cache
+   * that fails (down, slow, at a limit, refusing the command) is skipped (and logged), and the ids are
+   * retired in the background once it answers, at the latest until their entries end with their TTL.
    */
   async forget(ids: readonly string[]): Promise<void> {
     if (ids.length === 0) {
@@ -541,36 +564,121 @@ export class CacheAside<T> {
     this._forgetLocal(ids);
     // A running `readBy` may have read the old record; the next one loads again.
     this._linkFlights.clear();
-    await this._announce(ids);
     const connection = this._connection();
-    if (connection === undefined) {
-      return;
+    if (connection !== undefined) {
+      await this._retireShared(connection, ids);
+      // Also what a read meanwhile found in the shared cache before the ids were retired.
+      this._forgetLocal(ids);
     }
+    await this._announce(ids);
+  }
+
+  /** Retires ids in the shared cache; those a failing cache did not take are tried again. */
+  private async _retireShared(connection: CacheBase, ids: readonly string[]): Promise<void> {
     // One more than now: a load that started in this millisecond may have read the old record;
     // plus the clock skew: a load of a pod whose clock runs ahead started before it too.
     const revision = Date.now() + 1 + this._clockSkewMs;
-    const refs = this._options.links === undefined ? [] : ids.map((id) => this._refKey(id));
     try {
-      await Promise.all([
-        // One atomic command on Redis: the references with their links.
-        refs.length === 0 ? undefined : connection.purge(refs, []),
-        // Every entry of "not found" of a link written before now is a miss from now on: the
-        // written record may carry any key. The mark keeps the highest time, also across pods.
-        this._options.links === undefined
-          ? undefined
-          : connection.setIfNewer(this._markKey(), String(revision), revision, this._missingTtl),
-        ...ids.map((id) =>
-          connection.retire(this._key(id), revision, Math.max(this._ttl, this._missingTtl)),
-        ),
-      ]);
+      await this._retire(connection, new Map(ids.map((id) => [id, revision])));
     } catch (e) {
       if (!this._isCacheFailure(e)) {
         throw e;
       }
-      log.warn('cache failed, forget skipped; entries end with their TTL', e, {
+      log.warn('cache failed, forget is tried again; entries end with their TTL', e, {
         name: this.name,
         ids: ids.length,
       });
+      this._retireLater(ids, revision);
+    }
+  }
+
+  /** Sends the commands of a `forget`, each id with its revision. */
+  private async _retire(
+    connection: CacheBase,
+    revisions: ReadonlyMap<string, number>,
+  ): Promise<void> {
+    const ids = [...revisions.keys()];
+    const newest = ids.reduce((top, id) => Math.max(top, revisions.get(id) ?? 0), 0);
+    const refs = this._options.links === undefined ? [] : ids.map((id) => this._refKey(id));
+    await Promise.all([
+      // One atomic command on Redis: the references with their links.
+      refs.length === 0 ? undefined : connection.purge(refs, []),
+      // Every entry of "not found" of a link written before now is a miss from now on: the
+      // written record may carry any key. The mark keeps the highest time, also across pods.
+      this._options.links === undefined
+        ? undefined
+        : connection.setIfNewer(this._markKey(), String(newest), newest, this._missingTtl),
+      ...ids.map((id) =>
+        connection.retire(
+          this._key(id),
+          revisions.get(id) ?? newest,
+          Math.max(this._ttl, this._missingTtl),
+        ),
+      ),
+    ]);
+  }
+
+  /** Keeps ids the cache could not retire and plans the next try; past `MAX_UNRETIRED` the oldest go. */
+  private _retireLater(ids: readonly string[], revision: number): void {
+    for (const id of ids) {
+      this._unretired.delete(id);
+      this._unretired.set(id, revision);
+    }
+    for (const id of this._unretired.keys()) {
+      if (this._unretired.size <= MAX_UNRETIRED) {
+        break;
+      }
+      this._unretired.delete(id);
+    }
+    this._planRetire(RETIRE_RETRY_MS);
+  }
+
+  /** Plans one try to retire what is left, `waitMs` from now; one that is planned stays. */
+  private _planRetire(waitMs: number): void {
+    this._cancelRetire ??= backgroundWork.retryLater(
+      'leyyo.cache.CacheAside.retire',
+      waitMs,
+      () => this._retireLeft(waitMs),
+      { isPending: true },
+    );
+  }
+
+  /** Retires what a failing cache left, or plans the next try with twice the wait. */
+  private async _retireLeft(waitMs: number): Promise<void> {
+    const oldest = Date.now() - Math.max(this._ttl, this._missingTtl) * 1000;
+    for (const [id, revision] of this._unretired) {
+      // Its old entry ended by itself.
+      if (revision < oldest) {
+        this._unretired.delete(id);
+      }
+    }
+    const left = new Map(this._unretired);
+    const connection = this._connection();
+    try {
+      if (left.size > 0 && connection !== undefined) {
+        await this._retire(connection, left);
+        for (const [id, revision] of left) {
+          if (this._unretired.get(id) === revision) {
+            this._unretired.delete(id);
+          }
+        }
+        const ids = [...left.keys()];
+        this._forgetLocal(ids);
+        await this._announce(ids);
+        log.info('the ids of a forget the cache missed are retired', {
+          name: this.name,
+          ids: ids.length,
+        });
+      }
+    } catch (e) {
+      if (!this._isCacheFailure(e)) {
+        throw e;
+      }
+    } finally {
+      this._cancelRetire = undefined;
+      if (this._unretired.size > 0) {
+        this._planRetire(Math.min(waitMs * 2, RETIRE_RETRY_MAX_MS));
+      }
     }
   }
 

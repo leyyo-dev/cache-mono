@@ -88,6 +88,10 @@ client is made and the database answers a `PING`. Its config is still read and c
 - An error reply never marks the connection down: a limit (`OOM`, `BUSY`, a request or daily limit
   of the plan) is `CacheQuotaError` (429), a refused token or any other reply `CacheServerError`.
   A request that fails (no network, a refused socket) is `CacheUnavailableError`.
+- **Behaviour change (2026-12-24):** the cause of an error no longer quotes the command
+  (`command was: ...`, which `@upstash/redis` adds with every key and value) nor a body that is no
+  JSON; both reached the logs of an application that logged the error. The reply of the server
+  stays (cache-t232, cache-t233).
 - Off loopback the URL must be `https://` (the transport policy of `@leyyo/core`); a plain URL is
   refused at attach (or when the config is read) with `leyyo.core.transport.refused`, unless the
   connection has an exception with its reason (`insecure: { reason }`,

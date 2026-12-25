@@ -24,6 +24,10 @@ import { CacheRedisConfig, type CacheRedisOptions } from './config/redis.config.
 /** The keys `SCAN` looks at in one step of `deleteByPrefix`. */
 const SCAN_COUNT = 500;
 
+/** The first and the longest wait between the tries to replace the client of a lost server. */
+const REPLACE_WAIT_MS = 500;
+const REPLACE_WAIT_MAX_MS = 5000;
+
 /** node-redis's own limit for opening a socket when `.native(...)` sets none (its default). */
 const CONNECT_TIMEOUT_MS = 5000;
 
@@ -388,8 +392,7 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
    * a socket to a server lost without a reset lives until the system gives up (about 15 minutes),
    * so every later command would wait for its timeout too. The client of one server (or of a
    * proxy, or the cluster client, whose node sockets wait the same way) is replaced: a new one is
-   * connected first, then swapped in; the old one is closed and, once the commands it still holds
-   * have run out of their time, destroyed.
+   * connected first, then swapped in (`_replace`).
    */
   protected override commandTimedOut(op: string): void {
     if (op === 'connect' || op === 'probe' || op === 'close' || this._isReplacing) {
@@ -405,13 +408,24 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
       cache: this.name,
       op,
     });
+    void this._replace(old, isCluster).finally(() => {
+      this._isReplacing = false;
+    });
+  }
+
+  /**
+   * Connects a new client and swaps it in for `old`. When the server takes no new connection either,
+   * it is lost, not slow: `old` is destroyed, so commands fail at once as unavailable instead of
+   * each waiting for its timeout, and the connect is tried again until it works or the connection
+   * is closed.
+   */
+  private async _replace(old: RedisClient | RedisClusterClient, isCluster: boolean): Promise<void> {
+    const isCurrent = (): boolean => (this._cluster ?? this._client) === old;
     const { url } = this.resolved();
-    const fresh: Promise<RedisClient | RedisClusterClient> = isCluster
-      ? this._connectCluster(url)
-      : this._connect(url);
-    void fresh
-      .then((client) => {
-        if ((this._cluster ?? this._client) !== old) {
+    for (let waitMs = REPLACE_WAIT_MS; ; waitMs = Math.min(waitMs * 2, REPLACE_WAIT_MAX_MS)) {
+      try {
+        const client = await (isCluster ? this._connectCluster(url) : this._connect(url));
+        if (!isCurrent()) {
           // Closed or replaced meanwhile.
           client.destroy();
           return;
@@ -421,27 +435,43 @@ export class CacheRedis extends CacheBase<RedisClient | RedisClusterClient, Cach
         } else {
           this._client = client as RedisClient;
         }
-        void closing.quietly(() => old.close(), {
-          area: 'cache',
-          tech: 'redis',
-          what: 'replaced client',
-        });
-        // A close only drains: `isOpen` is false at once while the socket waits for answers a
-        // lost server never sends, so the old client is destroyed whatever it says (destroy is
-        // idempotent).
-        setTimeout(() => {
+        this._retireClient(old);
+        return;
+      } catch (e) {
+        if (!isCurrent()) {
+          return;
+        }
+        if (old.isOpen) {
+          log.warn(
+            'the cache connection could not be replaced; its commands fail until the server is back',
+            e instanceof Error ? e : undefined,
+            { cache: this.name },
+          );
           old.destroy();
-        }, this.closeTimeoutMs).unref();
-      })
-      .catch((e: unknown) => {
-        // The old client stays; the next timeout tries again.
-        log.warn('the cache connection could not be replaced', e instanceof Error ? e : undefined, {
-          cache: this.name,
-        });
-      })
-      .finally(() => {
-        this._isReplacing = false;
-      });
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, waitMs).unref());
+      if (!isCurrent()) {
+        return;
+      }
+    }
+  }
+
+  /** Closes a client that was replaced, and destroys it once its commands ran out of their time. */
+  private _retireClient(old: RedisClient | RedisClusterClient): void {
+    if (!old.isOpen) {
+      return;
+    }
+    void closing.quietly(() => old.close(), {
+      area: 'cache',
+      tech: 'redis',
+      what: 'replaced client',
+    });
+    // A close only drains: `isOpen` is false at once while the socket waits for answers a lost
+    // server never sends, so the old client is destroyed whatever it says (destroy is idempotent).
+    setTimeout(() => {
+      old.destroy();
+    }, this.closeTimeoutMs).unref();
   }
 
   protected override isCommandTimeout(e: unknown): boolean {

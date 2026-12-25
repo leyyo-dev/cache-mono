@@ -22,6 +22,9 @@ export type CacheUpstashNative = Omit<
 /** The keys `SCAN` looks at in one step of `deleteByPrefix`. */
 const SCAN_COUNT = 500;
 
+/** What the library adds to a message from the command or the answer: keys and values. */
+const QUOTED_DATA = /, command was: [\s\S]*$|^(Unable to parse response body): [\s\S]*$/;
+
 /** Error replies of the REST API that are about the token, not a command. */
 const TOKEN_REPLIES = /^(Invalid token|Unauthorized|WRONGPASS|NOPERM)/i;
 
@@ -174,6 +177,27 @@ export class CacheUpstash extends CacheBase<Redis, CacheUpstashOptions> {
     return /limit exceeded|max (daily )?(request|command)/i.test(e.message)
       ? cacheRedisKit.replyClassOf('OOM')
       : cacheRedisKit.replyClassOf(e.message);
+  }
+
+  /**
+   * The library's error without the data it quotes: the whole command (`, command was: ...`), and
+   * the body of an answer that is no JSON, with the parser's error that quotes it too.
+   */
+  protected override causeOf(e: unknown): unknown {
+    const errors = this._errors;
+    if (errors === undefined || !(e instanceof errors.UpstashError)) {
+      return e;
+    }
+    const message = e.message.replace(QUOTED_DATA, '$1');
+    if (message === e.message) {
+      return e;
+    }
+    const clean = new errors.UpstashError(message);
+    clean.name = e.name;
+    // The place it was thrown at, not this one; the stack starts with the message.
+    const at = e.stack?.indexOf('\n    at ') ?? -1;
+    clean.stack = `${e.name}: ${message}${at < 0 ? '' : (e.stack ?? '').slice(at)}`;
+    return clean;
   }
 
   /** Drops the client; the REST API holds no connection to close. */

@@ -2,7 +2,7 @@ import { afterEach, describe, onTestFinished, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { asl, DeveloperError, hub } from '@leyyo/core';
-import { cache, CacheQuotaError, CacheServerError } from '@leyyo/cache';
+import { cache, CacheQuotaError, CacheServerError, CacheUnavailableError } from '@leyyo/cache';
 import { CacheMemory } from '@leyyo/cache/testing';
 import { CacheAside } from '@leyyo/cache-aside';
 
@@ -830,6 +830,79 @@ describe('local layer', () => {
     target['readOne'] = readOne;
     // The local layer did not keep it: the next read misses the cache (retired) and loads.
     assert.equal((await products.read('1'))?.version, 2);
+  });
+
+  test('[cache-t240] a read while a forget runs never puts the old value back into the local layer; the shared cache is retired before the other pods hear of it', async () => {
+    const memory = await open();
+    let version = 1;
+    const load = (id: string): Promise<{ id: string; version: number }> =>
+      Promise.resolve({ id, version });
+    const heard: (string | undefined)[] = [];
+    const products = new CacheAside<{ id: string; version: number }>({
+      name: 'raced',
+      load,
+      local: { maxEntries: 10 },
+      broadcast: {
+        topic: 'cache.forgotten',
+        publish: async () => {
+          heard.push(await memory.get('raced:@:{1}'));
+          // The next read of a busy key, while the broker answers.
+          await products.read('1');
+          await testTool.settle(5);
+        },
+      },
+    });
+    onTestFinished(() => {
+      products.close();
+    });
+    await products.read('1');
+    version = 2;
+    // The time of the first load has passed the clock skew of the forget.
+    await products.forget(['1']);
+    assert.ok(heard[0]?.includes('"version":1') !== true);
+    assert.equal((await products.read('1'))?.version, 2);
+  });
+
+  test('[cache-t241] a forget that a failing cache missed is retired once the cache answers, and its time stays that of the forget', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const memory = await open();
+    let version = 1;
+    const load = (id: string): Promise<{ id: string; version: number }> =>
+      Promise.resolve({ id, version });
+    const pods = [1, 2].map(
+      () => new CacheAside<{ id: string; version: number }>({ name: 'missed', load }),
+    );
+    onTestFinished(() => {
+      pods.forEach((p) => {
+        p.close();
+      });
+    });
+    const [writer, other] = pods;
+    assert.ok(writer !== undefined && other !== undefined);
+    await writer.read('1');
+    version = 2;
+    const retire = vi
+      .spyOn(memory, 'retire')
+      .mockRejectedValue(new CacheUnavailableError({ connection: 'main', op: 'retire' }));
+    const at = Date.now();
+    await writer.forget(['1']);
+    assert.equal((await other.read('1'))?.version, 1);
+    // Still down at the first try, back at the second.
+    await vi.advanceTimersByTimeAsync(1100);
+    retire.mockRestore();
+    const retired = vi.spyOn(memory, 'retire');
+    await vi.advanceTimersByTimeAsync(2100);
+    assert.equal((await other.read('1'))?.version, 2);
+    assert.deepEqual(
+      retired.mock.calls.map(([, revision]) => revision),
+      [at + 1001],
+    );
+    // Nothing is left to try.
+    await vi.advanceTimersByTimeAsync(60_000);
+    assert.equal(retired.mock.calls.length, 1);
   });
 
   test('[cache-t150] the layers are checked together when a cache-aside is made', () => {

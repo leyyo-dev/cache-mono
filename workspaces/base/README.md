@@ -202,6 +202,17 @@ shares that open; `close()` waits for it and closes what it opened, so a shutdow
 leaves no client behind. A connection that fails to close at shutdown is logged as a warning
 with its name; the others still close.
 
+## Commands the cache has no method for
+
+`runRaw(op, work, onLate?)` runs a command of the driver's library (a script, a `PUBLISH`) as the cache
+runs its own: `work` gets the client, the call ends within `commandTimeoutMs` with `CacheTimeoutError`, its
+failures become the errors of the cache and tell the state of the connection, and `onLate` gets an answer that
+came too late, e.g. to undo it (cache-t239). A command sent on `.native` itself has none of this:
+
+```ts
+const done = await redis.runRaw('refund', (client) => client.eval(SCRIPT, { keys: [key] }));
+```
+
 ## Health and metrics
 
 `CacheHost` gives every connection a non-critical health check, `cache-<name>` (`ping`), through

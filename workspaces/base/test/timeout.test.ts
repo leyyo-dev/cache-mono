@@ -56,6 +56,31 @@ describe('command timeout', () => {
   });
 });
 
+describe('a raw command', () => {
+  test('[cache-t239] runRaw opens on first use, bounds and maps a command of the library, tells the connection and hands a late answer to onLate', async () => {
+    config.load({ sources: [testTool.source()] });
+    const memory = await lostOf('raw', 50);
+    assert.equal(await memory.runRaw('script', () => Promise.resolve(7)), 7);
+    const answer = Promise.withResolvers<number>();
+    const late: number[] = [];
+    const error = await testTool.rejectionOf(() =>
+      memory.runRaw(
+        'script',
+        () => answer.promise,
+        (value) => late.push(value),
+      ),
+    );
+    assert.ok(error instanceof CacheTimeoutError);
+    testMatch.like(error.params, { connection: 'raw', op: 'script', timeoutMs: 50 });
+    answer.resolve(8);
+    await testTool.settle(1);
+    assert.deepEqual(late, [8]);
+    const broken = memory.runRaw('script', () => Promise.reject(new Error('socket closed')));
+    await assert.rejects(broken, CacheUnavailableError);
+    assert.equal(connections.find('cache', 'raw')?.isUp, false);
+  });
+});
+
 describe('range of the command timeout', () => {
   test('[cache-t83] a command timeout out of 0..2147483647 or not whole is refused', () => {
     for (const commandTimeoutMs of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648]) {

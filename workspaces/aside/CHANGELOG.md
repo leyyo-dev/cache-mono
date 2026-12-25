@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.26 (2026-12-25)
+
+cache: a forgotten value never comes back into the local layers and is retired once an unreachable cache answers
+
 ## 2.0.24 (2026-12-16)
 
 Errors about a connection carry connection, driver and op (dsr.10.4)

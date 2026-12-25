@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.5 (2026-12-25)
+
+cache: a forgotten value never comes back into the local layers and is retired once an unreachable cache answers
+
 ## 2.0.4 (2026-12-24)
 
 READMEs: the lists of environment keys, errors, codes and literals written by leyyo-build lists and checked with the others (broker-11)

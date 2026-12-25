@@ -2,7 +2,7 @@ import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testTool } from '@leyyo/core/testing';
 import { config, ConfigLoadError, connections, ServiceUnavailableError } from '@leyyo/core';
-import { cache, CacheHost, CacheTimeoutError } from '@leyyo/cache';
+import { cache, CacheHost, CacheTimeoutError, CacheUnavailableError } from '@leyyo/cache';
 import {
   CACHE_REDIS_CONFIG,
   CacheRedis,
@@ -104,6 +104,36 @@ describe('command timeout', () => {
       );
     });
   });
+
+  test('[cache-t242] while a server is frozen the commands fail at once after the first timeouts, and work again once it is back', async () => {
+    const server = await serverOf();
+    const redis = CacheRedis.create('frozen')
+      .configure({ url: server.url, prefix: 't', commandTimeoutMs: 200 })
+      .native({ socket: { connectTimeout: 200 } })
+      .attach();
+    await redis.connect();
+    server.freeze();
+    await assert.rejects(redis.get('a'), CacheTimeoutError);
+    // The replacement gets no answer either: the server is lost, not slow.
+    await vi.waitFor(
+      () => {
+        assert.equal(redis.isConnected, false);
+      },
+      { timeout: 3000 },
+    );
+    const startedAt = Date.now();
+    for (let index = 0; index < 5; index++) {
+      await assert.rejects(redis.get('a'), CacheUnavailableError);
+    }
+    assert.ok(Date.now() - startedAt < 100);
+    server.thaw();
+    await vi.waitFor(
+      async () => {
+        assert.equal(await redis.get('a'), undefined);
+      },
+      { timeout: 4000 },
+    );
+  }, 15_000);
 
   test('[cache-t140] opening on a server that never answers fails in time', async () => {
     const server = await serverOf({ silent: true });

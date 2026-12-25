@@ -90,8 +90,13 @@ await bikes.forget(['42']);
   of joining the one that runs (cache-t28). The same holds for a load by a secondary key (`readBy`):
   it writes with the time it started, and `forget` leaves every running `readBy` behind, so the next
   one loads again. With links, `forget` also moves the mark `bike:!` to the time of the call (see
-  below). A cache that fails when `forget` runs is logged as a warning; its entries end with their
-  TTL.
+  below). A cache that fails when `forget` runs is logged as a warning.
+  **Behaviour change (2026-12-25):** its ids (10,000 at most) are retired in the background once the cache answers,
+  tried every 1 to 30 seconds until their entries ended with their TTL (cache-t241); before, the old value stayed
+  for the whole TTL. They are kept in the memory of the pod: a restart loses them.
+- **Behaviour change (2026-12-25):** `forget` retires the shared cache first, then clears the local layers and tells
+  the other pods. The other way round, a read during the broadcast put the old value back into the local layer
+  for its whole TTL (cache-t240).
 - The times are the wall clock of each pod, so `forget` retires with its time plus `clockSkewMs`
   (1000 by default): a load that began before it on a pod whose clock runs ahead by up to that
   much still cannot put the old value back. The cost: a load that starts within `clockSkewMs`
