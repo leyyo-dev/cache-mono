@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.49 (2026-12-25)
+
+cache: a connection another area builds for itself is not built again by the pool when that build failed
+
 ## 2.0.48 (2026-12-25)
 
 cache: a forgotten value never comes back into the local layers and is retired once an unreachable cache answers

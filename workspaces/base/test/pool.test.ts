@@ -30,6 +30,15 @@ describe('setup', () => {
     );
   });
 
+  test('[cache-t243] a connection another area builds for itself is not built again by the pool when that build failed', () => {
+    const setup = CacheMemory.create('own').configure({ prefix: 'x:' });
+    assert.equal(
+      testTool.codeOf(() => setup.$leyyo.build()),
+      'leyyo.cache.invalid-prefix',
+    );
+    assert.deepEqual(cache.list(), []);
+  });
+
   test('[cache-t74] the prefix is the service name by default', () => {
     assert.equal(CacheMemory.create('c').configure({}).attach().prefix, systemInfo.serviceName);
   });
