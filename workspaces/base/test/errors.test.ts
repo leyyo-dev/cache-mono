@@ -1,6 +1,6 @@
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, connections, errorTexts } from '@leyyo/core';
+import { config, connections, errorI18n } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   cache,
@@ -93,7 +93,7 @@ describe('the answer of an error', () => {
     const json = error.toPublicJSON();
     assert.deepEqual(json.params, { op: 'get' });
     assert.equal(json.message, 'Cache refused the command: a limit was reached (get)');
-    assert.equal(errorTexts.localize(error), json.message);
+    assert.equal(errorI18n.localize(error), json.message);
   });
 
   test('[cache-t231] every error class of the package keeps the connection and the driver out of an answer', () => {
