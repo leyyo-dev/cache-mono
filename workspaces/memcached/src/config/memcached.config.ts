@@ -6,9 +6,10 @@ import {
   type TransportInsecure,
 } from '@leyyo/core';
 import { CACHE_DEFAULT_COMMAND_TIMEOUT_MS, type CacheOptions } from '@leyyo/cache';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `CacheMemcachedConfig`, its token in `.configure(...)`. */
-export const CACHE_MEMCACHED_CONFIG = 'leyyo.cache.memcached.CacheMemcachedConfig';
+export const CACHE_MEMCACHED_CONFIG = FQN.of('CacheMemcachedConfig');
 
 /** The options of a Memcached cache connection. */
 export interface CacheMemcachedOptions extends CacheOptions {

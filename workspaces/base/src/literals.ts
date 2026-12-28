@@ -3,6 +3,7 @@
 import { defineLiteral } from '@leyyo/core';
 import { CacheConnectionScopeItems } from './cache-connection-scope.ts';
 import { CacheTopologyItems } from './cache-topology.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-defineLiteral(CacheConnectionScopeItems, 'leyyo.cache.CacheConnectionScope');
-defineLiteral(CacheTopologyItems, 'leyyo.cache.CacheTopology');
+defineLiteral(CacheConnectionScopeItems, FQN.of('CacheConnectionScope'));
+defineLiteral(CacheTopologyItems, FQN.of('CacheTopology'));

@@ -1,7 +1,8 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `CacheConfig`. */
-export const CACHE_CONFIG = 'leyyo.cache.CacheConfig';
+export const CACHE_CONFIG = FQN.of('CacheConfig');
 
 /**
  * The settings of every cache connection of the process, `CACHE_*`: operations force the open at

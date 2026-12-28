@@ -15,9 +15,10 @@ import {
 import { CacheUnavailableError } from './errors/cache-unavailable.error.ts';
 import type { CacheBase } from './base.ts';
 import { cache } from './pool.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 // The pool with the methods the package uses itself.
-const log = logger.named('leyyo.cache.CacheHost');
+const log = logger.named(FQN.of('CacheHost'));
 /** The watch of the pool (`@leyyo/core`): tells of a late attach and keeps the work it began. */
 const watch = cache.$leyyo.watch;
 const DEFAULT_SHUTDOWN_MS = 10_000;

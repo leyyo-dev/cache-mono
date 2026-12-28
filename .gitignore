@@ -1,12 +1,17 @@
 node_modules/
 dist/
 coverage/
+.vitest/
+.lambda/
 *.tsbuildinfo
 .env
+.env.*
+!.env.example
 .DS_Store
 .claude/
 CLAUDE.md
 .idea/
+*.iml
 
 # Code backups, never committed
 /_backup/

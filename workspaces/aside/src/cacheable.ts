@@ -8,6 +8,7 @@ import {
   type Token,
 } from '@leyyo/core';
 import { CacheAside } from './cache-aside.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** How the key of a call is made from its arguments. */
 export type CacheKeyOf = (...args: readonly never[]) => string | number;
@@ -280,7 +281,7 @@ function asyncOf(call: MethodCall<unknown>, result: unknown, decorator: string):
 }
 
 const cacheableDef = defineMethodInterceptor<CacheableOptions>({
-  fqn: 'leyyo.cache.aside.Cacheable',
+  fqn: FQN.of('Cacheable'),
   validate: (options) => {
     asides.declare(options);
   },
@@ -294,7 +295,7 @@ const cacheableDef = defineMethodInterceptor<CacheableOptions>({
 });
 
 const cacheEvictDef = defineMethodInterceptor<CacheEvictOptions>({
-  fqn: 'leyyo.cache.aside.CacheEvict',
+  fqn: FQN.of('CacheEvict'),
   repeat: 'multiple',
   around: async (call, next) => {
     // Resolved before the method runs: an unknown name fails the call before its write is done.

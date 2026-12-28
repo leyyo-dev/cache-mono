@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.10 (2026-12-28)
+
+the leyyo files stand in src/leyyo/ and names are FQN.of (fil.2); the system files are the ones every repository shares (tol.3.1); every lint rule of leyyo is on
+
 ## 2.0.9 (2026-12-23)
 
 cache: connect and close answer with the cache errors on every driver, pinned by cacheDownSuite (cache-207)

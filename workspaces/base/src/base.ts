@@ -23,6 +23,7 @@ import { CacheTimeoutError } from './errors/cache-timeout.error.ts';
 import { CacheUnavailableError } from './errors/cache-unavailable.error.ts';
 import { cacheHooks, type CacheHook } from './hooks.ts';
 import { cacheMetrics, type CacheOp, type CacheResult } from './metrics.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** The options every cache driver's options extend. */
 export interface CacheOptions {
@@ -88,7 +89,7 @@ export type CacheErrorClass =
   | typeof CacheConflictError
   | typeof CacheServerError;
 
-const log = logger.named('leyyo.cache.CacheBase');
+const log = logger.named(FQN.of('CacheBase'));
 
 /**
  * Where a connection takes its settings from, given by its setup: the options themselves, or the

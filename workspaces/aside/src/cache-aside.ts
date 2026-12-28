@@ -17,6 +17,7 @@ import {
   CacheUnavailableError,
   type CacheBase,
 } from '@leyyo/cache';
+import { FQN } from './leyyo/namespace.ts';
 
 /** What a cache-aside is made of: where it keeps its values, how it loads them, how long. */
 export interface CacheAsideOptions<T> {
@@ -213,7 +214,7 @@ interface Flights<T> {
 }
 
 /** The loads of each cache-aside in one call (`flightScope: 'request'`), kept in its context. */
-const REQUEST_FLIGHTS = token<Map<object, Flights<unknown>>>('leyyo.cache.aside.RequestFlights', {
+const REQUEST_FLIGHTS = token<Map<object, Flights<unknown>>>(FQN.of('RequestFlights'), {
   snapshot: 'omit',
 });
 

@@ -7,9 +7,10 @@ import {
   type TransportInsecure,
 } from '@leyyo/core';
 import { CACHE_DEFAULT_COMMAND_TIMEOUT_MS, type CacheOptions } from '@leyyo/cache';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `CacheRedisConfig`, its token in `.configure(...)`. */
-export const CACHE_REDIS_CONFIG = 'leyyo.cache.redis.CacheRedisConfig';
+export const CACHE_REDIS_CONFIG = FQN.of('CacheRedisConfig');
 
 /** The options of a Redis cache connection. */
 export interface CacheRedisOptions extends CacheOptions {

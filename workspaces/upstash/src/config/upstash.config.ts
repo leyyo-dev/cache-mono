@@ -7,9 +7,10 @@ import {
   type TransportInsecure,
 } from '@leyyo/core';
 import { CACHE_DEFAULT_COMMAND_TIMEOUT_MS, type CacheOptions } from '@leyyo/cache';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `CacheUpstashConfig`, its token in `.configure(...)`. */
-export const CACHE_UPSTASH_CONFIG = 'leyyo.cache.upstash.CacheUpstashConfig';
+export const CACHE_UPSTASH_CONFIG = FQN.of('CacheUpstashConfig');
 
 /** The options of an Upstash Redis cache connection. */
 export interface CacheUpstashOptions extends CacheOptions {

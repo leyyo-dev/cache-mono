@@ -7,9 +7,10 @@ import {
   type TransportInsecure,
 } from '@leyyo/core';
 import { CACHE_DEFAULT_COMMAND_TIMEOUT_MS, type CacheOptions } from '@leyyo/cache';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `CacheIoredisConfig`, its token in `.configure(...)`. */
-export const CACHE_IOREDIS_CONFIG = 'leyyo.cache.ioredis.CacheIoredisConfig';
+export const CACHE_IOREDIS_CONFIG = FQN.of('CacheIoredisConfig');
 
 /** The options of an ioredis cache connection. */
 export interface CacheIoredisOptions extends CacheOptions {
