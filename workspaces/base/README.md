@@ -95,12 +95,12 @@ its keys. A connection named other than `main` reads `CACHE_{DRIVER}_{NAME}_*`.
 
 The options every driver's options extend (`CacheOptions`):
 
-| Option             | What it does                                                                                      |
-| ------------------ | ------------------------------------------------------------------------------------------------- |
-| `prefix`           | the prefix of every key; the service name by default, so keys read `<service>:<key>`              |
-| `commandTimeoutMs` | the longest wait for one command (2000; `0` waits without a limit), then `CacheTimeoutError`      |
-| `eager`            | opens the connection at bootstrap instead of on its first command (see "When a connection opens") |
-| `connectionScope`  | `process` (the default) or `request`: how long the client lives, in code only (see below)         |
+| Option             | What it does                                                                                                                              |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `prefix`           | the prefix of every key; the service name by default, so keys read `<service>:<key>`                                                      |
+| `commandTimeoutMs` | the longest wait for one command (2000; `0` waits without a limit), then `CacheTimeoutError`                                              |
+| `eager`            | opens the connection at bootstrap instead of on its first command (see "When a connection opens")                                         |
+| `connectionScope`  | `process` (the default) or `request`: how long the client lives, in code only; `request` is reserved, every driver refuses it (see below) |
 
 ### Connection scope
 

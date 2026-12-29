@@ -278,7 +278,8 @@ CacheRedis.named('sessions').configure({ url, prefix: 'auth', eager: true }); //
 - A wrong secret or a server that is down fails the first command, and the next one tries again.
 - `connectionScope` (`process`, `request`) is in the options already, so a driver that opens a
   client per request on an edge runtime comes later without changing the API; the open on the
-  first command stays as it is.
+  first command stays as it is. `request` is only reserved today: every driver runs `process`
+  only and refuses it (`leyyo.cache.unsupported-scope`).
 
 **cache-u159** test-t150, test-t151, cache-t155, cache-t156, test-t152, cache-t158
 
